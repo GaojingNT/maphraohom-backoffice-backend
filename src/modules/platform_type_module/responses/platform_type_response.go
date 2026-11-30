@@ -17,6 +17,31 @@ type PlatformTypeResponse struct {
 	LogoURL string `json:"logoUrl"`
 }
 
+// PlatformTypeAdminResponse is a platform as the settings page sees it —
+// PlatformTypeResponse plus the fields that only matter for managing it. Kept
+// separate so the shape embedded in bill responses doesn't change.
+type PlatformTypeAdminResponse struct {
+	PlatformTypeResponse
+	SortOrder int  `json:"sortOrder"`
+	IsActive  bool `json:"isActive"`
+}
+
+func MakeAdmin(platformType *models.PlatformType) *PlatformTypeAdminResponse {
+	return &PlatformTypeAdminResponse{
+		PlatformTypeResponse: *Make(platformType),
+		SortOrder:            platformType.SortOrder,
+		IsActive:             platformType.IsActive,
+	}
+}
+
+func AdminCollection(platformTypes []models.PlatformType) []PlatformTypeAdminResponse {
+	items := make([]PlatformTypeAdminResponse, 0, len(platformTypes))
+	for i := range platformTypes {
+		items = append(items, *MakeAdmin(&platformTypes[i]))
+	}
+	return items
+}
+
 // FileURLBuilder turns a stored logo object key into a URL the client can
 // load — the existing GET /api/v1/files/* proxy, like store logos.
 var FileURLBuilder = func(key string) string {
