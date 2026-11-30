@@ -1,7 +1,6 @@
 package platform_type_module
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -12,8 +11,6 @@ import (
 	"maphraohom.app/maphraohom-backoffice/internal/http_response"
 	"maphraohom.app/maphraohom-backoffice/src/modules/platform_type_module/dtos"
 )
-
-var platformCodePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,29}$`)
 
 func invalidParam(f *fiber.Ctx, field, tag, value string) error {
 	return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, exception.ParameterError{
@@ -34,8 +31,6 @@ func mapPlatformError(f *fiber.Ctx, err error) error {
 	switch err {
 	case exception.ErrRecordNotFound:
 		return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
-	case exception.ErrPlatformCodeTaken:
-		return exception.HttpErrorResponseMapping(f, fiber.StatusConflict, exception.PlatformCodeTakenResponseError, err)
 	case exception.ErrPlatformInUse:
 		return exception.HttpErrorResponseMapping(f, fiber.StatusConflict, exception.PlatformInUseResponseError, err)
 	case exception.ErrUnsupportedImageType:
@@ -105,14 +100,13 @@ func (c Controller) GetPlatformType(f *fiber.Ctx) error {
 // CreatePlatformType adds a platform
 //
 //	@Summary		Create platform type
-//	@Description	Add a sales platform. The code (a-z, 0-9, "-", "_"; ≤ 30) must be unique and can't be changed later. The logo is uploaded through its own endpoint.
+//	@Description	Add a sales platform from just a name. The code is derived from the name, the platform goes last in the list and starts active. The logo is uploaded through its own endpoint.
 //	@Tags			Platform Type Module (Version 1)
 //	@Accept			json
 //	@Produce		json
 //	@Param			body	body		dtos.CreatePlatformType	true	"platform type"
 //	@Success		201		{object}	responses.PlatformTypeAdminResponse
 //	@Failure		400		{object}	exception.ErrorResponse
-//	@Failure		409		{object}	exception.ErrorResponse
 //	@Security		BearerAuth
 //	@Router			/api/v1/platform-types [post]
 func (c Controller) CreatePlatformType(f *fiber.Ctx) error {
@@ -123,10 +117,6 @@ func (c Controller) CreatePlatformType(f *fiber.Ctx) error {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, err)
 	}
 
-	dto.Code = strings.ToLower(strings.TrimSpace(dto.Code))
-	if !platformCodePattern.MatchString(dto.Code) {
-		return invalidParam(f, "code", "a-z0-9_- (max 30)", dto.Code)
-	}
 	name, ok := validName(dto.Name)
 	if !ok {
 		return invalidParam(f, "name", "required,max=100", dto.Name)
@@ -145,7 +135,7 @@ func (c Controller) CreatePlatformType(f *fiber.Ctx) error {
 // UpdatePlatformType edits a platform
 //
 //	@Summary		Update platform type
-//	@Description	Replace a platform's name, sort order and active flag. The code and logo are not changed here.
+//	@Description	Rename a platform. The code, order, active flag and logo are not changed here.
 //	@Tags			Platform Type Module (Version 1)
 //	@Accept			json
 //	@Produce		json
@@ -183,7 +173,7 @@ func (c Controller) UpdatePlatformType(f *fiber.Ctx) error {
 // DeletePlatformType removes an unused platform
 //
 //	@Summary		Delete platform type
-//	@Description	Delete a platform no bill uses. A platform that bills reference returns 409 — deactivate it instead (isActive=false).
+//	@Description	Delete a platform no bill uses. A platform that bills reference returns 409.
 //	@Tags			Platform Type Module (Version 1)
 //	@Produce		json
 //	@Param			id	path		int	true	"platform type id"
