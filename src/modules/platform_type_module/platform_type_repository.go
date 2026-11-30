@@ -3,6 +3,7 @@ package platform_type_module
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/getsentry/sentry-go"
@@ -49,48 +50,46 @@ func (r Repository) GetPlatformTypeByID(ctx context.Context, id int) (models.Pla
 	return item, nil
 }
 
-func (r Repository) CreatePlatformType(ctx context.Context, item models.PlatformType) (models.PlatformType, error) {
+// CreatePlatformType adds a platform from just a name. The rest is the
+// backend's job: the code is derived from the name (made unique with a numeric
+// suffix), the platform goes to the end of the list, and it starts active.
+func (r Repository) CreatePlatformType(ctx context.Context, name string) (models.PlatformType, error) {
 	_, span := r.tracer.TraceStart(ctx, "CreatePlatformTypeRepository", trace.WithAttributes(attribute.String("repository", "CreatePlatformType")))
 	defer r.tracer.TraceEnd(span)
 
-	var taken int64
-	if err := r.db.Model(&models.PlatformType{}).Where("code = ?", item.Code).Count(&taken).Error; err != nil {
-		return item, r.dbFail(err)
-	}
-	if taken > 0 {
-		return item, exception.ErrPlatformCodeTaken
-	}
+	base := platformCodeFromName(name)
+	var item models.PlatformType
 
-	wantActive := item.IsActive
-
-	// GORM swaps a zero-value (false) is_active for the column's `default:true`
-	// even when the column is selected, so a platform created inactive is
-	// flipped with an explicit single-column Update in the same transaction.
-	err := r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&item).Error; err != nil {
-			return err
+	for attempt := 1; attempt <= 50; attempt++ {
+		code := base
+		if attempt > 1 {
+			code = fmt.Sprintf("%s-%d", base, attempt)
 		}
-		if !wantActive {
-			if err := tx.Model(&item).Update("is_active", false).Error; err != nil {
+
+		err := r.db.Transaction(func(tx *gorm.DB) error {
+			var next int
+			if err := tx.Model(&models.PlatformType{}).Select("COALESCE(MAX(sort_order), 0) + 1").Scan(&next).Error; err != nil {
 				return err
 			}
-			item.IsActive = false
+			item = models.PlatformType{Code: code, Name: name, SortOrder: next, IsActive: true}
+			return tx.Create(&item).Error
+		})
+		if err == nil {
+			return item, nil
 		}
-		return nil
-	})
-	if err != nil {
-		// Lost a race with another create of the same code.
+		// Code already taken (or lost a race for it) — try the next suffix.
 		if strings.Contains(err.Error(), "SQLSTATE 23505") {
-			return item, exception.ErrPlatformCodeTaken
+			continue
 		}
 		return item, r.dbFail(err)
 	}
-	return item, nil
+
+	return item, r.dbFail(errors.New("could not generate a unique platform code"))
 }
 
-// UpdatePlatformType changes name, sort order and active flag only — the code
-// and logo have their own rules.
-func (r Repository) UpdatePlatformType(ctx context.Context, id int, name string, sortOrder int, isActive bool) (models.PlatformType, error) {
+// UpdatePlatformType renames a platform. Code, order, active flag and logo are
+// not editable.
+func (r Repository) UpdatePlatformType(ctx context.Context, id int, name string) (models.PlatformType, error) {
 	_, span := r.tracer.TraceStart(ctx, "UpdatePlatformTypeRepository", trace.WithAttributes(attribute.String("repository", "UpdatePlatformType"), attribute.Int("id", id)))
 	defer r.tracer.TraceEnd(span)
 
@@ -99,18 +98,15 @@ func (r Repository) UpdatePlatformType(ctx context.Context, id int, name string,
 		return item, err
 	}
 
-	// Select(...) so a false is_active / zero sort_order is written too.
-	item.Name = name
-	item.SortOrder = sortOrder
-	item.IsActive = isActive
-	if err := r.db.Model(&item).Select("name", "sort_order", "is_active", "updated_at").Updates(&item).Error; err != nil {
+	if err := r.db.Model(&models.PlatformType{}).Where("id = ?", id).Update("name", name).Error; err != nil {
 		return item, r.dbFail(err)
 	}
+	item.Name = name
 	return item, nil
 }
 
 // DeletePlatformType removes a platform no bill references. A platform in use
-// is refused (the FK is ON DELETE RESTRICT) — deactivate it instead.
+// is refused (the FK is ON DELETE RESTRICT).
 func (r Repository) DeletePlatformType(ctx context.Context, id int) error {
 	_, span := r.tracer.TraceStart(ctx, "DeletePlatformTypeRepository", trace.WithAttributes(attribute.String("repository", "DeletePlatformType"), attribute.Int("id", id)))
 	defer r.tracer.TraceEnd(span)

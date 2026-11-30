@@ -12,7 +12,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/pkg/imagevalidate"
-	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/platform_type_module/dtos"
 	"maphraohom.app/maphraohom-backoffice/src/modules/platform_type_module/responses"
 )
@@ -62,17 +61,7 @@ func (s Service) CreatePlatformType(ctx context.Context, dto *dtos.CreatePlatfor
 	ctx, childSpan := s.tracer.TraceStart(ctx, "CreatePlatformTypeService", trace.WithAttributes(attribute.String("service", "CreatePlatformType")))
 	defer s.tracer.TraceEnd(childSpan)
 
-	isActive := true
-	if dto.IsActive != nil {
-		isActive = *dto.IsActive
-	}
-
-	item, err := s.platformTypeRepository().CreatePlatformType(ctx, models.PlatformType{
-		Code:      dto.Code,
-		Name:      dto.Name,
-		SortOrder: dto.SortOrder,
-		IsActive:  isActive,
-	})
+	item, err := s.platformTypeRepository().CreatePlatformType(ctx, dto.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +72,7 @@ func (s Service) UpdatePlatformType(ctx context.Context, id int, dto *dtos.Updat
 	ctx, childSpan := s.tracer.TraceStart(ctx, "UpdatePlatformTypeService", trace.WithAttributes(attribute.String("service", "UpdatePlatformType")))
 	defer s.tracer.TraceEnd(childSpan)
 
-	item, err := s.platformTypeRepository().UpdatePlatformType(ctx, id, dto.Name, dto.SortOrder, dto.IsActive)
+	item, err := s.platformTypeRepository().UpdatePlatformType(ctx, id, dto.Name)
 	if err != nil {
 		return nil, err
 	}
