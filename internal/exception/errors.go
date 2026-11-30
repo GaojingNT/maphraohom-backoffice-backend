@@ -28,6 +28,9 @@ var (
 	// Store errors
 	ErrUnsupportedImageType = eris.New("image file type not supported (jpeg, png, webp only)")
 	ErrImageFileTooLarge    = eris.New("image file exceeds the 10MB size limit")
+	// Platform type errors
+	ErrPlatformCodeTaken = eris.New("platform code is already used")
+	ErrPlatformInUse     = eris.New("platform is used by existing bills")
 	// Auth errors
 	ErrInvalidLoginCredential    = eris.New("invalid login credential")
 	ErrInvalidResetPasswordToken = eris.New("invalid reset password token")
@@ -60,6 +63,9 @@ var (
 	// Store error response messages
 	UnsupportedImageTypeResponseError = &ErrorResponse{Code: "STORE-1001", Message: "image file type not supported (jpeg, png, webp only)"}
 	ImageFileTooLargeResponseError    = &ErrorResponse{Code: "STORE-1002", Message: "image file exceeds the 10MB size limit"}
+	// Platform type error response messages
+	PlatformCodeTakenResponseError = &ErrorResponse{Code: "PLATFORM-1001", Message: "platform code is already used"}
+	PlatformInUseResponseError     = &ErrorResponse{Code: "PLATFORM-1002", Message: "platform is used by existing bills"}
 	// Auth error response messages
 	InvalidLoginCredentialResponseError    = &ErrorResponse{Code: "A-3001", Message: "invalid login credential"}
 	InvalidResetPasswordTokenResponseError = &ErrorResponse{Code: "A-3002", Message: "invalid reset password token"}
