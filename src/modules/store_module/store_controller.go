@@ -7,6 +7,7 @@ import (
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/internal/http_response"
 	"maphraohom.app/maphraohom-backoffice/pkg/database/paginator"
+	"maphraohom.app/maphraohom-backoffice/src/access"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/store_module/dtos"
 )
@@ -218,6 +219,16 @@ func (c Controller) GetLastPrices(f *fiber.Ctx) error {
 			Tag:         "oneof=receipt payment",
 			Value:       billType,
 		})
+	}
+
+	// Users who can't pick a store on a bill (agents) only get their own
+	// store's prices, whatever storeId says — the frontend doesn't know
+	// their store and may send 0.
+	if a := access.FromCtx(f); !a.Can(models.PermBillStoreUpdate) {
+		if a.StoreID == nil {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusForbidden, exception.NoStoreAssignedResponseError, exception.ErrNoStoreAssigned)
+		}
+		storeID = *a.StoreID
 	}
 
 	responseData, err := c.storeService().GetLastPrices(ctx, storeID, billType)

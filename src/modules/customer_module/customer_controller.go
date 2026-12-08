@@ -7,6 +7,7 @@ import (
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/internal/validator"
 	"maphraohom.app/maphraohom-backoffice/pkg/database/paginator"
+	"maphraohom.app/maphraohom-backoffice/src/access"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/customer_module/dtos"
 )
@@ -43,6 +44,7 @@ func (c Controller) GetCustomers(f *fiber.Ctx) error {
 		paginator.WithAttributes("search", querySearch),
 		paginator.WithAttributes("search_by", querySearchBy),
 		paginator.WithAttributes("searchable", models.CustomerSearchable()),
+		paginator.WithAttributes("owner_id", ownerAttr(customerOwner(f))),
 	)
 
 	responseData, err = c.customerService().GetCustomers(ctx, paginate)
@@ -71,7 +73,7 @@ func (c Controller) GetCustomer(f *fiber.Ctx) error {
 	id, _ := f.ParamsInt("id")
 	ctx, span := c.m.tracer.TraceStart(f.Context(), "GetCustomerController", trace.WithAttributes(attribute.String("server", "http"), attribute.String("controller", "GetCustomer"), attribute.Int("id", id)))
 
-	responseData, err := c.customerService().GetCustomer(ctx, id)
+	responseData, err := c.customerService().GetCustomer(ctx, id, customerOwner(f))
 	if err != nil {
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
@@ -99,8 +101,11 @@ func (c Controller) GetCustomerAddresses(f *fiber.Ctx) error {
 	id, _ := f.ParamsInt("id")
 	ctx, span := c.m.tracer.TraceStart(f.Context(), "GetCustomerAddressesController", trace.WithAttributes(attribute.String("server", "http"), attribute.String("controller", "GetCustomerAddresses"), attribute.Int("id", id)))
 
-	responseData, err := c.customerService().GetCustomerAddresses(ctx, id)
+	responseData, err := c.customerService().GetCustomerAddresses(ctx, id, customerOwner(f))
 	if err != nil {
+		if err == exception.ErrRecordNotFound {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
+		}
 		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
 	}
 
@@ -124,8 +129,11 @@ func (c Controller) GetCustomerPhones(f *fiber.Ctx) error {
 	id, _ := f.ParamsInt("id")
 	ctx, span := c.m.tracer.TraceStart(f.Context(), "GetCustomerPhonesController", trace.WithAttributes(attribute.String("server", "http"), attribute.String("controller", "GetCustomerPhones"), attribute.Int("id", id)))
 
-	responseData, err := c.customerService().GetCustomerPhones(ctx, id)
+	responseData, err := c.customerService().GetCustomerPhones(ctx, id, customerOwner(f))
 	if err != nil {
+		if err == exception.ErrRecordNotFound {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
+		}
 		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
 	}
 
@@ -159,7 +167,7 @@ func (c Controller) CreateCustomer(f *fiber.Ctx) error {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errors...)
 	}
 
-	responseData, err := c.customerService().CreateCustomer(ctx, dto)
+	responseData, err := c.customerService().CreateCustomer(ctx, dto, access.FromCtx(f).UserID)
 	if err != nil {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
 	}
@@ -197,7 +205,7 @@ func (c Controller) CreateCustomerAddress(f *fiber.Ctx) error {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errors...)
 	}
 
-	responseData, err := c.customerService().CreateCustomerAddress(ctx, id, dto)
+	responseData, err := c.customerService().CreateCustomerAddress(ctx, id, dto, customerOwner(f))
 	if err != nil {
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
@@ -238,7 +246,8 @@ func (c Controller) CreateCustomerPhone(f *fiber.Ctx) error {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errors...)
 	}
 
-	responseData, err := c.customerService().CreateCustomerPhone(ctx, id, dto)
+	responseData, err := c.customerService().CreateCustomerPhone(ctx, id, dto, customerOwner(f))
+
 	if err != nil {
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
@@ -248,4 +257,25 @@ func (c Controller) CreateCustomerPhone(f *fiber.Ctx) error {
 
 	c.m.tracer.TraceEnd(span)
 	return f.Status(fiber.StatusOK).JSON(responseData)
+}
+
+// customerOwner is the request's customer data scope: nil with
+// customer:view:any (every customer), else the user's own id. The routes
+// require one of the two, so the user always has at least view:own here.
+func customerOwner(f *fiber.Ctx) *int {
+	owner, ok := access.FromCtx(f).Owner(models.PermCustomerViewAny, models.PermCustomerViewOwn)
+	if !ok {
+		// Unreachable behind the route guard; fail closed to "own".
+		id := access.FromCtx(f).UserID
+		return &id
+	}
+	return owner
+}
+
+// ownerAttr turns an owner scope into the paginator attribute (0 = any).
+func ownerAttr(owner *int) int {
+	if owner == nil {
+		return 0
+	}
+	return *owner
 }

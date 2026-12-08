@@ -39,6 +39,11 @@ type Product struct {
 
 	// BillScope is ProductScopeAll or ProductScopePayment — which bill types
 	// may use this product.
+	// ReportGroup classifies the product for agent targets (see
+	// ReportGroup*): only coconut_meat counts toward a target. Snapshotted
+	// onto bill_items.report_group when billed.
+	ReportGroup string `json:"reportGroup" gorm:"column:report_group;size:20;"`
+
 	BillScope string `json:"billScope" gorm:"column:bill_scope;size:20;not null;default:all;"`
 
 	// Soft delete

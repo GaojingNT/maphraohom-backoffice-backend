@@ -85,13 +85,20 @@ type Bill struct {
 	// CreatedBy is the user logged in when the bill was created. Creator is
 	// preloaded with id/first_name/last_name only and never serialized
 	// straight from the model (it would carry email and signature).
-	CreatedBy *int  `json:"createdBy" gorm:"column:created_by;null;"`
+	CreatedBy *int  `json:"createdBy" gorm:"column:created_by;null;index;"`
 	Creator   *User `json:"-" gorm:"foreignKey:CreatedBy;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
 	// EditedAt is set by PUT /bills/:id only.
 	EditedAt *time.Time `json:"editedAt" gorm:"column:edited_at;null;"`
 	// SlipUploadedAt is when the most recent of Slips was attached, nil
 	// when there are none — always kept in sync together with Slip.
 	SlipUploadedAt *time.Time `json:"slipUploadedAt" gorm:"column:slip_uploaded_at;null;"`
+	// UpdatedBy is who last edited the bill via PUT /bills/:id (nil when
+	// never edited). It never changes ownership — CreatedBy stays the
+	// bill's owner for agent scoping and totals.
+	UpdatedBy *int `json:"updatedBy" gorm:"column:updated_by;null;"`
+	// DeletedBy is who cancelled (soft-deleted) the bill.
+	DeletedBy *int  `json:"deletedBy" gorm:"column:deleted_by;null;"`
+	Deleter   *User `json:"-" gorm:"foreignKey:DeletedBy;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
 
 	// Soft delete
 	DeletedAt gorm.DeletedAt `json:"deletedAt,omitempty" gorm:"column:deleted_at;index;"`

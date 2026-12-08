@@ -2,6 +2,7 @@ package responses
 
 import (
 	"fmt"
+	"sort"
 	"time"
 
 	"maphraohom.app/maphraohom-backoffice/src/models"
@@ -89,46 +90,7 @@ func (response *GetProfileResponse) Make(user *models.User) *GetProfileResponse 
 				}
 			}
 		}
-		if user.Role.Menus != nil {
-			for _, menu := range user.Role.Menus {
-				subMenus := make([]GetProfileRoleMenuResponse, 0)
-				if menu.SubMenus != nil {
-					for _, subMenu := range menu.SubMenus {
-						roleSubMenu := GetProfileRoleMenuResponse{
-							ID:          subMenu.ID,
-							Name:        subMenu.Name,
-							KeyName:     subMenu.KeyName,
-							Label:       subMenu.Label,
-							Icon:        subMenu.Icon,
-							UrlPath:     subMenu.UrlPath,
-							Description: subMenu.Description,
-							IsFeature:   subMenu.IsFeature,
-							IsActive:    subMenu.IsActive,
-							Mode:        subMenu.Mode,
-						}
-
-						subMenus = append(subMenus, roleSubMenu)
-					}
-				}
-
-				roleMenu := GetProfileRoleMenuResponse{
-					ID:          menu.ID,
-					Name:        menu.Name,
-					KeyName:     menu.KeyName,
-					Label:       menu.Label,
-					Icon:        menu.Icon,
-					UrlPath:     menu.UrlPath,
-					Description: menu.Description,
-					IsFeature:   menu.IsFeature,
-					IsActive:    menu.IsActive,
-					Mode:        menu.Mode,
-					// Relations
-					SubMenus: subMenus,
-				}
-
-				roleMenus = append(roleMenus, roleMenu)
-			}
-		}
+		roleMenus = buildMenuTree(user.Role.Menus)
 		if user.Role.Permissions != nil {
 			for _, permission := range user.Role.Permissions {
 				rolePermission := GetProfileRolePermissionResponse{
@@ -155,8 +117,14 @@ func (response *GetProfileResponse) Make(user *models.User) *GetProfileResponse 
 		responseRole = nil
 	}
 
+	// Users who can't pick or manage stores (agents) aren't told which
+	// store they belong to — the server fills it in on their bills.
 	stores := make([]GetProfileStoreResponse, 0, len(user.Stores))
+	if !user.HasPermission(models.PermBillStoreUpdate) && !user.HasPermission(models.PermStoreManage) {
+		user.Stores = nil
+	}
 	for _, store := range user.Stores {
+
 		stores = append(stores, GetProfileStoreResponse{
 			ID:   store.ID,
 			Name: store.Name,
@@ -195,4 +163,56 @@ func resolveKey(key string) string {
 		return ""
 	}
 	return FileURLBuilder(key)
+}
+
+// buildMenuTree turns a role's (flat) menus into the navigation tree:
+// top-level menus with their sub-menus, each level ordered by sort_order
+// then id. Only menus linked to the role appear — a sub-menu the role
+// isn't linked to is left out even when its parent is shown, and inactive
+// menus are skipped.
+func buildMenuTree(menus []models.Menu) []GetProfileRoleMenuResponse {
+	active := make([]models.Menu, 0, len(menus))
+	for _, menu := range menus {
+		if menu.IsActive {
+			active = append(active, menu)
+		}
+	}
+	sort.SliceStable(active, func(i, j int) bool {
+		if active[i].SortOrder != active[j].SortOrder {
+			return active[i].SortOrder < active[j].SortOrder
+		}
+		return active[i].ID < active[j].ID
+	})
+
+	children := make(map[int][]GetProfileRoleMenuResponse)
+	for _, menu := range active {
+		if menu.ParentID != nil {
+			children[*menu.ParentID] = append(children[*menu.ParentID], makeMenu(menu))
+		}
+	}
+
+	tree := make([]GetProfileRoleMenuResponse, 0)
+	for _, menu := range active {
+		if menu.ParentID == nil {
+			item := makeMenu(menu)
+			item.SubMenus = children[menu.ID]
+			tree = append(tree, item)
+		}
+	}
+	return tree
+}
+
+func makeMenu(menu models.Menu) GetProfileRoleMenuResponse {
+	return GetProfileRoleMenuResponse{
+		ID:          menu.ID,
+		Name:        menu.Name,
+		KeyName:     menu.KeyName,
+		Label:       menu.Label,
+		Icon:        menu.Icon,
+		UrlPath:     menu.UrlPath,
+		Description: menu.Description,
+		IsFeature:   menu.IsFeature,
+		IsActive:    menu.IsActive,
+		Mode:        menu.Mode,
+	}
 }

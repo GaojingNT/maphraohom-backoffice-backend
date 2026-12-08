@@ -6,13 +6,15 @@ type Menu struct {
 	BaseModel
 	Name        string `json:"name"`
 	Label       string `json:"label"`
-	KeyName     string `json:"keyName"`
+	KeyName     string `json:"keyName" gorm:"column:key_name;size:100;uniqueIndex;"`
 	Icon        string `json:"icon"`
 	UrlPath     string `json:"urlPath"`
 	Description string `json:"description"`
 	IsFeature   bool   `json:"isFeature"`
 	IsActive    bool   `json:"isActive"`
 	Mode        string `json:"mode"`
+	// SortOrder orders menus among their siblings (ascending).
+	SortOrder int `json:"sortOrder" gorm:"column:sort_order;not null;default:0;"`
 
 	// Relationships
 	ParentID *int  `json:"parentId"`

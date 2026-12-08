@@ -26,6 +26,13 @@ type (
 		CreatedAt       string          `json:"createdAt"`
 		// PlatformType is null when the bill has no platform.
 		PlatformType *platformResponses.PlatformTypeResponse `json:"platformType"`
+		// CreatedBy is who issued the bill (null for bills from before it
+		// was recorded) — the "issued by" column.
+		CreatedBy *BillCreatorResponse `json:"createdBy"`
+		// DeletedAt/DeletedBy are set only on cancelled bills
+		// (GET /bills?deleted=only).
+		DeletedAt *time.Time           `json:"deletedAt"`
+		DeletedBy *BillCreatorResponse `json:"deletedBy"`
 	}
 
 	// BillItemDetail is one line item within BillDetailResponse.
@@ -77,6 +84,9 @@ type (
 		// recorded, editedAt when never edited via PUT /bills/:id,
 		// slipUploadedAt when there's no slip.
 		CreatedBy      *BillCreatorResponse `json:"createdBy"`
+		UpdatedBy      *int                 `json:"updatedBy"`
+		DeletedAt      *time.Time           `json:"deletedAt"`
+		DeletedBy      *BillCreatorResponse `json:"deletedBy"`
 		EditedAt       *time.Time           `json:"editedAt"`
 		SlipUploadedAt *time.Time           `json:"slipUploadedAt"`
 		Items          []BillItemDetail     `json:"items"`
@@ -137,6 +147,9 @@ func (BillListItem) Collection(bills []models.Bill) []BillListItem {
 			HasSlip:         bill.Slip != nil,
 			CreatedAt:       bill.CreatedAt.Format("2006-01-02 15:04:05"),
 			PlatformType:    platformResponses.Make(bill.PlatformType),
+			CreatedBy:       makeUserName(bill.Creator),
+			DeletedAt:       deletedAt(bill),
+			DeletedBy:       makeUserName(bill.Deleter),
 		})
 	}
 	return items
@@ -182,14 +195,7 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		slips = append(slips, *MakeBillSlipResponse(slip))
 	}
 
-	var createdBy *BillCreatorResponse
-	if bill.Creator != nil {
-		createdBy = &BillCreatorResponse{
-			ID:        bill.Creator.ID,
-			FirstName: bill.Creator.FirstName,
-			LastName:  bill.Creator.LastName,
-		}
-	}
+	createdBy := makeUserName(bill.Creator)
 
 	return &BillDetailResponse{
 		ID:              bill.ID,
@@ -215,8 +221,29 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		CreatedAt:       bill.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedAt:       bill.UpdatedAt.Format("2006-01-02 15:04:05"),
 		CreatedBy:       createdBy,
-		EditedAt:        bill.EditedAt,
-		SlipUploadedAt:  bill.SlipUploadedAt,
-		Items:           items,
+		UpdatedBy:       bill.UpdatedBy,
+		DeletedAt:       deletedAt(bill),
+		DeletedBy:       makeUserName(bill.Deleter),
+
+		EditedAt:       bill.EditedAt,
+		SlipUploadedAt: bill.SlipUploadedAt,
+		Items:          items,
 	}
+}
+
+// makeUserName is a user's id and name only, or nil when unknown.
+func makeUserName(user *models.User) *BillCreatorResponse {
+	if user == nil {
+		return nil
+	}
+	return &BillCreatorResponse{ID: user.ID, FirstName: user.FirstName, LastName: user.LastName}
+}
+
+// deletedAt is when a cancelled bill was cancelled, nil for a live bill.
+func deletedAt(bill models.Bill) *time.Time {
+	if !bill.DeletedAt.Valid {
+		return nil
+	}
+	t := bill.DeletedAt.Time
+	return &t
 }

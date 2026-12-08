@@ -16,6 +16,7 @@ import (
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/pkg/database/paginator"
 	"maphraohom.app/maphraohom-backoffice/pkg/imagevalidate"
+	"maphraohom.app/maphraohom-backoffice/src/access"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/bill_module/dtos"
 	"maphraohom.app/maphraohom-backoffice/src/modules/bill_module/responses"
@@ -40,10 +41,20 @@ func (s Service) GetBills(ctx context.Context, paginate *paginator.Pagination) (
 	return result, err
 }
 
-func (s Service) GetBill(ctx context.Context, id int) (*responses.BillDetailResponse, error) {
+// GetBill loads a bill the user may see: any bill with bill:view:any, only
+// their own with bill:view:own; cancelled bills too with
+// bill:view_deleted. Anything else is ErrRecordNotFound (404, not 403, so
+// other users' bill ids aren't confirmed to exist).
+func (s Service) GetBill(ctx context.Context, id int, a *access.Access) (*responses.BillDetailResponse, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "GetBillService", trace.WithAttributes(attribute.String("service", "GetBill")))
 
-	bill, err := s.billRepository().GetBillByID(ctx, id)
+	owner, ok := a.Owner(models.PermBillViewAny, models.PermBillViewOwn)
+	if !ok {
+		s.tracer.TraceEnd(childSpan)
+		return nil, exception.ErrRecordNotFound
+	}
+
+	bill, err := s.billRepository().GetBillByID(ctx, id, owner, a.Can(models.PermBillViewDeleted))
 
 	s.tracer.TraceEnd(childSpan)
 
@@ -118,8 +129,9 @@ func (s Service) resolveAndPriceItems(ctx context.Context, billType string, item
 		}
 		unit := itemUnit(billType, item, &product)
 		priced = append(priced, CreateBillItemInput{
-			ProductID: item.ProductID,
-			Unit:      unit,
+			ProductID:   item.ProductID,
+			Unit:        unit,
+			ReportGroup: product.ReportGroup,
 			// A payment-only product defaults to the unit it was last
 			// billed in; catalog products keep theirs (receipt bills use it).
 			RememberUnit: product.BillScope == models.ProductScopePayment && unit != product.Unit,
@@ -134,7 +146,7 @@ func (s Service) resolveAndPriceItems(ctx context.Context, billType string, item
 // validateAndPrice runs every check shared by create/update (type, item
 // rules, product/customer existence, and the total >= 0 rule), returning the
 // priced items and total on success, or the list of field errors otherwise.
-func (s Service) validateAndPrice(ctx context.Context, billType string, customerID *int, platformTypeID *int, discount decimal.Decimal, shippingFee decimal.Decimal, items []dtos.CreateBillItem) ([]CreateBillItemInput, decimal.Decimal, []exception.ParameterError, error) {
+func (s Service) validateAndPrice(ctx context.Context, billType string, customerID *int, customerOwner *int, platformTypeID *int, discount decimal.Decimal, shippingFee decimal.Decimal, items []dtos.CreateBillItem) ([]CreateBillItemInput, decimal.Decimal, []exception.ParameterError, error) {
 	items, err := s.matchTypedItems(ctx, billType, items)
 	if err != nil {
 		return nil, decimal.Zero, nil, err
@@ -169,7 +181,7 @@ func (s Service) validateAndPrice(ctx context.Context, billType string, customer
 	}
 
 	if customerID != nil {
-		exists, err := s.billRepository().CustomerExists(ctx, *customerID)
+		exists, err := s.billRepository().CustomerExists(ctx, *customerID, customerOwner)
 		if err != nil {
 			return nil, decimal.Zero, nil, err
 		}
@@ -200,22 +212,32 @@ func (s Service) validateAndPrice(ctx context.Context, billType string, customer
 
 // CreateBill validates, prices, and creates a bill. Returns field errors
 // (for a 400 response) when the request itself is invalid; err is reserved
-// for infrastructure failures. createdBy is the logged-in user's id.
-func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, createdBy int) (*responses.BillDetailResponse, []exception.ParameterError, error) {
+// for infrastructure failures. The logged-in user (a) becomes the bill's
+// owner (created_by). Fields the user may not set are decided here instead
+// of taken from the request — see applyCreateFieldRules.
+func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access.Access) (*responses.BillDetailResponse, []exception.ParameterError, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "CreateBillService", trace.WithAttributes(attribute.String("service", "CreateBill")))
 	defer s.tracer.TraceEnd(childSpan)
+
+	if err := applyCreateFieldRules(dto, a); err != nil {
+		return nil, nil, err
+	}
 
 	billType := dto.Type
 	if billType == "" {
 		billType = models.BillTypeReceipt
 	}
 
-	pricedItems, total, fieldErrors, err := s.validateAndPrice(ctx, billType, dto.CustomerID, dto.PlatformTypeID, dto.Discount, dto.ShippingFee, dto.Items)
+	customerOwner, _ := a.Owner(models.PermCustomerViewAny, models.PermCustomerViewOwn)
+	createdBy := a.UserID
+
+	pricedItems, total, fieldErrors, err := s.validateAndPrice(ctx, billType, dto.CustomerID, customerOwner, dto.PlatformTypeID, dto.Discount, dto.ShippingFee, dto.Items)
 	if err != nil || len(fieldErrors) > 0 {
 		return nil, fieldErrors, err
 	}
 
 	bill, err := s.billRepository().CreateBill(ctx, CreateBillInput{
+		CustomerOwner:   customerOwner,
 		Type:            billType,
 		StoreID:         dto.StoreID,
 		CustomerID:      dto.CustomerID,
@@ -239,22 +261,44 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, createdBy
 
 // UpdateBill validates, prices, and replaces a bill's editable fields and
 // items. Returns field errors (400) for invalid input, including when
-// storeId/type don't match the existing bill.
-func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill) (*responses.BillDetailResponse, []exception.ParameterError, error) {
+// storeId/type don't match the existing bill. Only bills within the user's
+// bill:update scope are reachable (others are ErrRecordNotFound); fields
+// the user may not set keep the bill's current values.
+func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a *access.Access) (*responses.BillDetailResponse, []exception.ParameterError, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "UpdateBillService", trace.WithAttributes(attribute.String("service", "UpdateBill")))
 	defer s.tracer.TraceEnd(childSpan)
+
+	owner, ok := a.Owner(models.PermBillUpdateAny, models.PermBillUpdateOwn)
+	if !ok {
+		return nil, nil, exception.ErrRecordNotFound
+	}
+
+	// Locked fields come from the bill itself, not the request.
+	if !a.Can(models.PermBillStoreUpdate) || !a.Can(models.PermBillTypeUpdate) || !a.Can(models.PermBillPlatformEdit) {
+		current, err := s.billRepository().GetBillByID(ctx, id, owner, false)
+		if err != nil {
+			return nil, nil, err
+		}
+		applyUpdateFieldRules(dto, current, a)
+	}
 
 	billType := dto.Type
 	if billType == "" {
 		billType = models.BillTypeReceipt
 	}
 
-	pricedItems, total, fieldErrors, err := s.validateAndPrice(ctx, billType, dto.CustomerID, dto.PlatformTypeID, dto.Discount, dto.ShippingFee, dto.Items)
+	customerOwner, _ := a.Owner(models.PermCustomerViewAny, models.PermCustomerViewOwn)
+	updatedBy := a.UserID
+
+	pricedItems, total, fieldErrors, err := s.validateAndPrice(ctx, billType, dto.CustomerID, customerOwner, dto.PlatformTypeID, dto.Discount, dto.ShippingFee, dto.Items)
 	if err != nil || len(fieldErrors) > 0 {
 		return nil, fieldErrors, err
 	}
 
 	bill, err := s.billRepository().UpdateBill(ctx, id, UpdateBillInput{
+		Owner:           owner,
+		UpdatedBy:       &updatedBy,
+		CustomerOwner:   customerOwner,
 		Type:            billType,
 		StoreID:         dto.StoreID,
 		CustomerID:      dto.CustomerID,
@@ -274,10 +318,19 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill) (
 	return new(responses.BillDetailResponse).Make(bill), nil, nil
 }
 
-func (s Service) DeleteBill(ctx context.Context, id int) error {
+// DeleteBill cancels (soft-deletes) a bill within the user's bill:delete
+// scope; anything else is ErrRecordNotFound.
+func (s Service) DeleteBill(ctx context.Context, id int, a *access.Access) error {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "DeleteBillService", trace.WithAttributes(attribute.String("service", "DeleteBill")))
 
-	err := s.billRepository().DeleteBill(ctx, id)
+	owner, ok := a.Owner(models.PermBillDeleteAny, models.PermBillDeleteOwn)
+	if !ok {
+		s.tracer.TraceEnd(childSpan)
+		return exception.ErrRecordNotFound
+	}
+	deletedBy := a.UserID
+
+	err := s.billRepository().DeleteBill(ctx, id, owner, &deletedBy)
 
 	s.tracer.TraceEnd(childSpan)
 
@@ -288,9 +341,15 @@ func (s Service) DeleteBill(ctx context.Context, id int) error {
 // slip to an existing bill — at most models.MaxSlipsPerBill per bill. On a
 // DB failure after a successful upload, the newly uploaded object is
 // removed. uploadedBy is the logged-in user's id.
-func (s Service) AddSlip(ctx context.Context, billID int, file *multipart.FileHeader, uploadedBy int) (*responses.BillSlipResponse, error) {
+func (s Service) AddSlip(ctx context.Context, billID int, file *multipart.FileHeader, a *access.Access) (*responses.BillSlipResponse, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "AddSlipService", trace.WithAttributes(attribute.String("service", "AddSlip"), attribute.Int("id", billID)))
 	defer s.tracer.TraceEnd(childSpan)
+
+	// Attaching a slip is an edit of the bill — same scope as PUT.
+	if err := s.checkBillEditable(ctx, billID, a); err != nil {
+		return nil, err
+	}
+	uploadedBy := a.UserID
 
 	// Checked before uploading so a full bill doesn't cost an upload and
 	// a rollback delete; AddBillSlip re-checks under the bill's row lock.
@@ -336,9 +395,13 @@ func (s Service) AddSlip(ctx context.Context, billID int, file *multipart.FileHe
 
 // DeleteSlip removes one of a bill's slips, then best-effort removes the
 // underlying object (logged, never fails the request).
-func (s Service) DeleteSlip(ctx context.Context, billID int, slipID int) error {
+func (s Service) DeleteSlip(ctx context.Context, billID int, slipID int, a *access.Access) error {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "DeleteSlipService", trace.WithAttributes(attribute.String("service", "DeleteSlip"), attribute.Int("id", billID), attribute.Int("slipId", slipID)))
 	defer s.tracer.TraceEnd(childSpan)
+
+	if err := s.checkBillEditable(ctx, billID, a); err != nil {
+		return err
+	}
 
 	key, err := s.billRepository().DeleteBillSlip(ctx, billID, slipID)
 	if err != nil {
