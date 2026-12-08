@@ -22,8 +22,14 @@ func (r Repository) GetCustomerPaginate(ctx context.Context, pagination *paginat
 
 	searchAttribute, _ := pagination.GetStringAttribute("search")
 	searchByAttribute, _ := pagination.GetStringAttribute("search_by")
+	ownerAttribute, _ := pagination.GetIntAttribute("owner_id")
 
 	tx := r.db
+	// owner_id: data scope (customer:view:own) — only customers this user
+	// created.
+	if ownerAttribute != 0 {
+		tx = tx.Where("created_by = ?", ownerAttribute)
+	}
 
 	utils.Block{
 		Try: func() {
@@ -55,7 +61,9 @@ func (r Repository) GetCustomerPaginate(ctx context.Context, pagination *paginat
 	return pagination, nil
 }
 
-func (r Repository) GetCustomerByID(ctx context.Context, id int) (models.Customer, error) {
+// GetCustomerByID loads a customer within owner's scope (nil = any); one
+// outside it is ErrRecordNotFound.
+func (r Repository) GetCustomerByID(ctx context.Context, id int, owner *int) (models.Customer, error) {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "GetCustomerByIDRepository", trace.WithAttributes(attribute.String("repository", "GetCustomerByID"), attribute.Int64("id", int64(id))))
 		customer     models.Customer
@@ -64,7 +72,7 @@ func (r Repository) GetCustomerByID(ctx context.Context, id int) (models.Custome
 
 	utils.Block{
 		Try: func() {
-			if err = r.db.First(&customer, id).Error; err != nil {
+			if err = scopeOwner(r.db, owner).First(&customer, id).Error; err != nil {
 				utils.Throw(err)
 			}
 		},
@@ -161,11 +169,12 @@ func (r Repository) GetCustomerPhones(ctx context.Context, customerID int) ([]mo
 	return phones, nil
 }
 
-func (r Repository) CreateCustomer(ctx context.Context, name string) (models.Customer, error) {
+func (r Repository) CreateCustomer(ctx context.Context, name string, createdBy *int) (models.Customer, error) {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "CreateCustomerRepository", trace.WithAttributes(attribute.String("repository", "CreateCustomer")))
-		customer     = models.Customer{Name: name}
-		err          error
+		customer     = models.Customer{Name: name, CreatedBy: createdBy}
+
+		err error
 	)
 
 	utils.Block{
@@ -307,4 +316,27 @@ func (r Repository) CreateCustomerPhone(ctx context.Context, customerID int, pho
 	}
 
 	return record, nil
+}
+
+// scopeOwner narrows a customers query to owner's customers (nil = all).
+func scopeOwner(db *gorm.DB, owner *int) *gorm.DB {
+	if owner != nil {
+		return db.Where("created_by = ?", *owner)
+	}
+	return db
+}
+
+// CustomerVisible returns ErrRecordNotFound unless a customer with this id
+// exists within owner's scope (nil = any).
+func (r Repository) CustomerVisible(ctx context.Context, id int, owner *int) error {
+	var count int64
+	if err := scopeOwner(r.db, owner).Model(&models.Customer{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		r.logger.Error(err.Error())
+		exception.SqlErrorMessage = err.Error()
+		return exception.ErrDbQueryStatement
+	}
+	if count == 0 {
+		return exception.ErrRecordNotFound
+	}
+	return nil
 }

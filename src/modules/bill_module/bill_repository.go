@@ -33,9 +33,12 @@ type CreateBillItemInput struct {
 	NewProductName string
 	Unit           string
 	RememberUnit   bool
-	Quantity       decimal.Decimal
-	Price          decimal.Decimal
-	Subtotal       decimal.Decimal
+	// ReportGroup is the product's report group (snapshotted onto the
+	// item); ignored for a new typed-in product, which is always "other".
+	ReportGroup string
+	Quantity    decimal.Decimal
+	Price       decimal.Decimal
+	Subtotal    decimal.Decimal
 }
 
 // CreateBillInput carries the already-validated, already-priced fields the
@@ -61,6 +64,9 @@ type CreateBillInput struct {
 	CreatedAt *time.Time
 	// CreatedBy is the id of the logged-in user issuing the bill.
 	CreatedBy *int
+	// CustomerOwner limits which existing customers the bill may link to
+	// (nil = any); new customers are created with CreatedBy as owner.
+	CustomerOwner *int
 }
 
 // UpdateBillInput carries the already-validated fields for replacing a
@@ -79,6 +85,12 @@ type UpdateBillInput struct {
 	Total           decimal.Decimal
 	Items           []CreateBillItemInput
 	PlatformTypeID  *int
+	// Owner limits the update to bills this user created (nil = any bill).
+	Owner *int
+	// UpdatedBy is the logged-in user editing the bill.
+	UpdatedBy *int
+	// CustomerOwner — see CreateBillInput.
+	CustomerOwner *int
 }
 
 // billListFilters narrows GetBillPaginate beyond the generic search/period
@@ -105,6 +117,9 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	fromAttribute, _ := pagination.GetStringAttribute("from")
 	toAttribute, _ := pagination.GetStringAttribute("to")
 	platformAttribute, _ := pagination.GetStringAttribute("platform_type_id")
+	ownerAttribute, _ := pagination.GetIntAttribute("owner_id")
+	createdByAttribute, _ := pagination.GetIntAttribute("created_by")
+	deletedAttribute, _ := pagination.GetStringAttribute("deleted")
 
 	// Set tracing attributes
 	r.tracer.SetAttributes(childSpan, attribute.String("search", searchAttribute))
@@ -112,6 +127,19 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	r.tracer.SetAttributes(childSpan, attribute.String("type", typeAttribute))
 
 	tx := r.db
+	// "only" lists cancelled (soft-deleted) bills instead of live ones —
+	// the controller only passes it to users with bill:view_deleted.
+	if deletedAttribute == DeletedFilterOnly {
+		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
+	}
+	// owner_id: data scope (bill:view:own) — only bills this user created.
+	if ownerAttribute != 0 {
+		tx = tx.Where("created_by = ?", ownerAttribute)
+	}
+	// created_by: the admin's "issued by" filter.
+	if createdByAttribute != 0 {
+		tx = tx.Where("created_by = ?", createdByAttribute)
+	}
 	if typeAttribute != "" {
 		tx = tx.Where("type = ?", typeAttribute)
 	}
@@ -139,6 +167,8 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 				Preload("Items").
 				Preload("Store").
 				Preload("PlatformType").
+				Preload("Creator", selectUserName).
+				Preload("Deleter", selectUserName).
 				Scopes(models.SearchingScope(models.BillSearchable(), searchAttribute, searchByAttribute)).
 				Scopes(paginator.Paginate(bills, pagination, tx)).
 				Find(&bills).Error; err != nil {
@@ -169,7 +199,10 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	return pagination, nil
 }
 
-func (r Repository) GetBillByID(ctx context.Context, id int) (models.Bill, error) {
+// GetBillByID loads one bill. owner limits it to bills that user created
+// (nil = any); includeDeleted also finds cancelled bills. A bill outside
+// the scope is ErrRecordNotFound, same as a missing one.
+func (r Repository) GetBillByID(ctx context.Context, id int, owner *int, includeDeleted bool) (models.Bill, error) {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "GetBillByIDRepository", trace.WithAttributes(attribute.String("repository", "GetBillByID"), attribute.Int64("id", int64(id))))
 		bill         models.Bill
@@ -179,7 +212,7 @@ func (r Repository) GetBillByID(ctx context.Context, id int) (models.Bill, error
 	utils.Block{
 		Try: func() {
 			// Execute query
-			if err = preloadBillDetail(r.db).First(&bill, id).Error; err != nil {
+			if err = preloadBillDetail(scopeBills(r.db, owner, includeDeleted)).First(&bill, id).Error; err != nil {
 				utils.Throw(err)
 			}
 		},
@@ -305,19 +338,19 @@ func (r Repository) GetProductsByName(ctx context.Context, names []string) (map[
 // name, and the lookup is repeated under it, so they end up sharing one
 // product instead of creating two. A payment-only product's default unit
 // follows the unit it was last billed in.
-func resolveItemProductID(tx *gorm.DB, item CreateBillItemInput) (int, error) {
+func resolveItemProductID(tx *gorm.DB, item CreateBillItemInput) (int, string, error) {
 	if item.ProductID != 0 {
 		if item.RememberUnit {
 			if err := rememberProductUnit(tx, item.ProductID, item.Unit); err != nil {
-				return 0, err
+				return 0, "", err
 			}
 		}
-		return item.ProductID, nil
+		return item.ProductID, reportGroupOrOther(item.ReportGroup), nil
 	}
 
 	key := strings.ToLower(item.NewProductName)
 	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "product:"+key).Error; err != nil {
-		return 0, err
+		return 0, "", err
 	}
 
 	var existing models.Product
@@ -326,24 +359,36 @@ func resolveItemProductID(tx *gorm.DB, item CreateBillItemInput) (int, error) {
 		// Created by a concurrent bill since the service looked it up.
 		if existing.Unit != item.Unit {
 			if err := rememberProductUnit(tx, existing.ID, item.Unit); err != nil {
-				return 0, err
+				return 0, "", err
 			}
 		}
-		return existing.ID, nil
+		return existing.ID, reportGroupOrOther(existing.ReportGroup), nil
 	}
 	if err != gorm.ErrRecordNotFound {
-		return 0, err
+		return 0, "", err
 	}
 
+	// Typed-in products only come from payment bills — never counted
+	// toward an agent's target.
 	product := models.Product{
-		Name:      item.NewProductName,
-		Unit:      item.Unit,
-		BillScope: models.ProductScopePayment,
+		Name:        item.NewProductName,
+		Unit:        item.Unit,
+		BillScope:   models.ProductScopePayment,
+		ReportGroup: models.ReportGroupOther,
 	}
 	if err := tx.Create(&product).Error; err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return product.ID, nil
+	return product.ID, product.ReportGroup, nil
+}
+
+// reportGroupOrOther falls back to "other" for a product that hasn't been
+// classified (only possible before the startup backfill has run).
+func reportGroupOrOther(group string) string {
+	if group == "" {
+		return models.ReportGroupOther
+	}
+	return group
 }
 
 // rememberProductUnit sets a payment-only product's default unit. Catalog
@@ -391,7 +436,7 @@ func (r Repository) PlatformTypeExists(ctx context.Context, id int) (bool, error
 	return count > 0, nil
 }
 
-func (r Repository) CustomerExists(ctx context.Context, id int) (bool, error) {
+func (r Repository) CustomerExists(ctx context.Context, id int, owner *int) (bool, error) {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "CustomerExistsRepository", trace.WithAttributes(attribute.String("repository", "CustomerExists"), attribute.Int("id", id)))
 		count        int64
@@ -400,7 +445,7 @@ func (r Repository) CustomerExists(ctx context.Context, id int) (bool, error) {
 
 	utils.Block{
 		Try: func() {
-			if err = r.db.Model(&models.Customer{}).Where("id = ?", id).Count(&count).Error; err != nil {
+			if err = scopeCustomers(r.db, owner).Model(&models.Customer{}).Where("id = ?", id).Count(&count).Error; err != nil {
 				utils.Throw(err)
 			}
 		},
@@ -473,9 +518,42 @@ func preloadBillDetail(db *gorm.DB) *gorm.DB {
 		Preload("Slips", func(db *gorm.DB) *gorm.DB {
 			return db.Order("id")
 		}).
-		Preload("Creator", func(db *gorm.DB) *gorm.DB {
-			return db.Select("id", "first_name", "last_name")
-		})
+		Preload("Creator", selectUserName).
+		Preload("Deleter", selectUserName)
+}
+
+// selectUserName preloads a user's id and name only (no email, password
+// hash or signature). Unscoped: a bill keeps showing who issued/cancelled
+// it after that user is removed.
+func selectUserName(db *gorm.DB) *gorm.DB {
+	return db.Unscoped().Select("id", "first_name", "last_name")
+}
+
+// scopeBills narrows a bills query to owner's bills (nil = all) and, with
+// includeDeleted, also matches cancelled bills.
+func scopeBills(db *gorm.DB, owner *int, includeDeleted bool) *gorm.DB {
+	if includeDeleted {
+		db = db.Unscoped()
+	}
+	if owner != nil {
+		db = db.Where("created_by = ?", *owner)
+	}
+	return db
+}
+
+// BillVisible returns ErrRecordNotFound unless a live bill with this id
+// exists within owner's scope (nil = any).
+func (r Repository) BillVisible(ctx context.Context, id int, owner *int) error {
+	var count int64
+	if err := scopeBills(r.db, owner, false).Model(&models.Bill{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		r.logger.Error(err.Error())
+		exception.SqlErrorMessage = err.Error()
+		return exception.ErrDbQueryStatement
+	}
+	if count == 0 {
+		return exception.ErrRecordNotFound
+	}
+	return nil
 }
 
 // newBill builds the row CreateBill inserts. EditedAt and SlipUploadedAt
@@ -519,6 +597,7 @@ func applyBillUpdate(bill *models.Bill, input UpdateBillInput, customerID int, n
 	bill.Total = input.Total
 	bill.PlatformTypeID = input.PlatformTypeID
 	bill.EditedAt = &now
+	bill.UpdatedBy = input.UpdatedBy
 }
 
 // billSlipMirror is what tbl_bills.slip/slip_uploaded_at hold for a bill
@@ -581,23 +660,24 @@ func (r Repository) CreateBill(ctx context.Context, input CreateBillInput) (mode
 					return txErr
 				}
 
-				customerID, txErr := r.resolveCustomerID(tx, input.CustomerID, input.CustomerName, input.CustomerAddress, input.CustomerPhone)
+				customerID, txErr := r.resolveCustomerID(tx, input.CustomerID, input.CustomerName, input.CustomerAddress, input.CustomerPhone, input.CustomerOwner, input.CreatedBy)
 				if txErr != nil {
 					return txErr
 				}
 
 				billItems := make([]models.BillItem, 0, len(input.Items))
 				for _, item := range input.Items {
-					productID, txErr := resolveItemProductID(tx, item)
+					productID, reportGroup, txErr := resolveItemProductID(tx, item)
 					if txErr != nil {
 						return txErr
 					}
 					billItems = append(billItems, models.BillItem{
-						ProductID: productID,
-						Unit:      item.Unit,
-						Quantity:  item.Quantity,
-						Price:     item.Price,
-						Subtotal:  item.Subtotal,
+						ProductID:   productID,
+						Unit:        item.Unit,
+						Quantity:    item.Quantity,
+						Price:       item.Price,
+						Subtotal:    item.Subtotal,
+						ReportGroup: reportGroup,
 					})
 				}
 
@@ -670,7 +750,7 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 	utils.Block{
 		Try: func() {
 			if err = r.db.Transaction(func(tx *gorm.DB) error {
-				if txErr := tx.First(&bill, id).Error; txErr != nil {
+				if txErr := scopeBills(tx, input.Owner, false).First(&bill, id).Error; txErr != nil {
 					if txErr == gorm.ErrRecordNotFound {
 						return exception.ErrRecordNotFound
 					}
@@ -681,24 +761,25 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 					return exception.ErrBillFieldImmutable
 				}
 
-				customerID, txErr := r.resolveCustomerID(tx, input.CustomerID, input.CustomerName, input.CustomerAddress, input.CustomerPhone)
+				customerID, txErr := r.resolveCustomerID(tx, input.CustomerID, input.CustomerName, input.CustomerAddress, input.CustomerPhone, input.CustomerOwner, input.UpdatedBy)
 				if txErr != nil {
 					return txErr
 				}
 
 				billItems := make([]models.BillItem, 0, len(input.Items))
 				for _, item := range input.Items {
-					productID, txErr := resolveItemProductID(tx, item)
+					productID, reportGroup, txErr := resolveItemProductID(tx, item)
 					if txErr != nil {
 						return txErr
 					}
 					billItems = append(billItems, models.BillItem{
-						BillID:    bill.ID,
-						ProductID: productID,
-						Unit:      item.Unit,
-						Quantity:  item.Quantity,
-						Price:     item.Price,
-						Subtotal:  item.Subtotal,
+						BillID:      bill.ID,
+						ProductID:   productID,
+						Unit:        item.Unit,
+						Quantity:    item.Quantity,
+						Price:       item.Price,
+						Subtotal:    item.Subtotal,
+						ReportGroup: reportGroup,
 					})
 				}
 
@@ -715,7 +796,7 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 				// The slip columns are owned by the slip endpoints — omit
 				// them so a concurrent slip change isn't overwritten with
 				// the values loaded above.
-				if txErr := tx.Omit("slip", "slip_uploaded_at", "Slips", "PlatformType").Save(&bill).Error; txErr != nil {
+				if txErr := tx.Omit("slip", "slip_uploaded_at", "Slips", "PlatformType", "Creator", "Deleter").Save(&bill).Error; txErr != nil {
 					return txErr
 				}
 
@@ -766,10 +847,14 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 // created, and its address/phone are kept in sync with the latest ones used
 // — the address and phone are stored as independent snapshots on the bill
 // itself either way.
-func (r Repository) resolveCustomerID(tx *gorm.DB, customerID *int, name string, address string, phone string) (int, error) {
+//
+// owner limits which existing customers can be matched (nil = any; agents
+// only reach their own), and a newly created customer is owned by
+// createdBy.
+func (r Repository) resolveCustomerID(tx *gorm.DB, customerID *int, name string, address string, phone string, owner *int, createdBy *int) (int, error) {
 	if customerID != nil {
 		var customer models.Customer
-		if err := tx.First(&customer, *customerID).Error; err != nil {
+		if err := scopeCustomers(tx, owner).First(&customer, *customerID).Error; err != nil {
 			return 0, err
 		}
 		if err := r.syncCustomerAddressPhone(tx, customer.ID, address, phone); err != nil {
@@ -778,23 +863,31 @@ func (r Repository) resolveCustomerID(tx *gorm.DB, customerID *int, name string,
 		return customer.ID, nil
 	}
 
-	return r.resolveCustomer(tx, name, address, phone)
+	return r.resolveCustomer(tx, name, address, phone, owner, createdBy)
+}
+
+// scopeCustomers narrows a customers query to owner's customers (nil = all).
+func scopeCustomers(db *gorm.DB, owner *int) *gorm.DB {
+	if owner != nil {
+		return db.Where("created_by = ?", *owner)
+	}
+	return db
 }
 
 // resolveCustomer finds a customer by exact name, creating the customer and/or
 // new address/phone records when needed. The address and phone are stored as
 // snapshots on the bill itself; this function keeps the customer_addresses and
 // customer_phones tables in sync so future bills can prefill from them.
-func (r Repository) resolveCustomer(tx *gorm.DB, name string, address string, phone string) (int, error) {
+func (r Repository) resolveCustomer(tx *gorm.DB, name string, address string, phone string, owner *int, createdBy *int) (int, error) {
 	var customer models.Customer
-	err := tx.Where("name = ?", name).First(&customer).Error
+	err := scopeCustomers(tx, owner).Where("name = ?", name).First(&customer).Error
 	if err != nil && err != gorm.ErrRecordNotFound {
 		return 0, err
 	}
 
 	// New customer: create with first (default) address and phone.
 	if err == gorm.ErrRecordNotFound {
-		customer = models.Customer{Name: name}
+		customer = models.Customer{Name: name, CreatedBy: createdBy}
 		if err = tx.Create(&customer).Error; err != nil {
 			return 0, err
 		}
@@ -876,7 +969,10 @@ func (r Repository) syncCustomerAddressPhone(tx *gorm.DB, customerID int, addres
 	return nil
 }
 
-func (r Repository) DeleteBill(ctx context.Context, id int) error {
+// DeleteBill cancels (soft-deletes) a bill within owner's scope (nil = any
+// bill), recording who did it. The row — and its book/receipt number —
+// stays. A bill outside the scope is ErrRecordNotFound.
+func (r Repository) DeleteBill(ctx context.Context, id int, owner *int, deletedBy *int) error {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "DeleteBillRepository", trace.WithAttributes(attribute.String("repository", "DeleteBill"), attribute.Int64("id", int64(id))))
 		err          error
@@ -884,9 +980,19 @@ func (r Repository) DeleteBill(ctx context.Context, id int) error {
 
 	utils.Block{
 		Try: func() {
-			if err = r.db.Delete(&models.Bill{}, id).Error; err != nil {
+			if err = r.db.Transaction(func(tx *gorm.DB) error {
+				var bill models.Bill
+				if txErr := scopeBills(tx, owner, false).Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&bill, id).Error; txErr != nil {
+					return txErr
+				}
+				if txErr := tx.Model(&models.Bill{}).Where("id = ?", id).Update("deleted_by", deletedBy).Error; txErr != nil {
+					return txErr
+				}
+				return tx.Delete(&models.Bill{}, id).Error
+			}); err != nil {
 				utils.Throw(err)
 			}
+
 		},
 		Catch: func(e utils.Exception) {
 			if err == gorm.ErrRecordNotFound {

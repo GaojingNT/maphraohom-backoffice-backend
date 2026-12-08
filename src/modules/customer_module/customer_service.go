@@ -25,10 +25,15 @@ func (s Service) GetCustomers(ctx context.Context, paginate *paginator.Paginatio
 	return result, err
 }
 
-func (s Service) GetCustomer(ctx context.Context, id int) (*responses.CustomerDetailResponse, error) {
+// Every customer read/write below takes owner — the data scope the
+// controller resolved from customer:view:any|own (nil = every customer,
+// else only customers that user created). A customer outside it is
+// ErrRecordNotFound.
+
+func (s Service) GetCustomer(ctx context.Context, id int, owner *int) (*responses.CustomerDetailResponse, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "GetCustomerService", trace.WithAttributes(attribute.String("service", "GetCustomer")))
 
-	customer, err := s.customerRepository().GetCustomerByID(ctx, id)
+	customer, err := s.customerRepository().GetCustomerByID(ctx, id, owner)
 
 	s.tracer.TraceEnd(childSpan)
 
@@ -39,9 +44,13 @@ func (s Service) GetCustomer(ctx context.Context, id int) (*responses.CustomerDe
 	return new(responses.CustomerDetailResponse).Make(customer), nil
 }
 
-func (s Service) GetCustomerAddresses(ctx context.Context, customerID int) ([]responses.CustomerAddressItem, error) {
+func (s Service) GetCustomerAddresses(ctx context.Context, customerID int, owner *int) ([]responses.CustomerAddressItem, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "GetCustomerAddressesService", trace.WithAttributes(attribute.String("service", "GetCustomerAddresses")))
 
+	if err := s.customerRepository().CustomerVisible(ctx, customerID, owner); err != nil {
+		s.tracer.TraceEnd(childSpan)
+		return nil, err
+	}
 	addresses, err := s.customerRepository().GetCustomerAddresses(ctx, customerID)
 
 	s.tracer.TraceEnd(childSpan)
@@ -53,9 +62,13 @@ func (s Service) GetCustomerAddresses(ctx context.Context, customerID int) ([]re
 	return responses.CustomerAddressItem{}.Collection(addresses), nil
 }
 
-func (s Service) GetCustomerPhones(ctx context.Context, customerID int) ([]responses.CustomerPhoneItem, error) {
+func (s Service) GetCustomerPhones(ctx context.Context, customerID int, owner *int) ([]responses.CustomerPhoneItem, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "GetCustomerPhonesService", trace.WithAttributes(attribute.String("service", "GetCustomerPhones")))
 
+	if err := s.customerRepository().CustomerVisible(ctx, customerID, owner); err != nil {
+		s.tracer.TraceEnd(childSpan)
+		return nil, err
+	}
 	phones, err := s.customerRepository().GetCustomerPhones(ctx, customerID)
 
 	s.tracer.TraceEnd(childSpan)
@@ -67,10 +80,11 @@ func (s Service) GetCustomerPhones(ctx context.Context, customerID int) ([]respo
 	return responses.CustomerPhoneItem{}.Collection(phones), nil
 }
 
-func (s Service) CreateCustomer(ctx context.Context, dto *dtos.CreateCustomer) (*responses.CustomerDetailResponse, error) {
+// CreateCustomer creates a customer owned by createdBy.
+func (s Service) CreateCustomer(ctx context.Context, dto *dtos.CreateCustomer, createdBy int) (*responses.CustomerDetailResponse, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "CreateCustomerService", trace.WithAttributes(attribute.String("service", "CreateCustomer")))
 
-	customer, err := s.customerRepository().CreateCustomer(ctx, dto.Name)
+	customer, err := s.customerRepository().CreateCustomer(ctx, dto.Name, &createdBy)
 
 	s.tracer.TraceEnd(childSpan)
 
@@ -81,9 +95,13 @@ func (s Service) CreateCustomer(ctx context.Context, dto *dtos.CreateCustomer) (
 	return new(responses.CustomerDetailResponse).Make(customer), nil
 }
 
-func (s Service) CreateCustomerAddress(ctx context.Context, customerID int, dto *dtos.CreateCustomerAddress) (*responses.CustomerAddressItem, error) {
+func (s Service) CreateCustomerAddress(ctx context.Context, customerID int, dto *dtos.CreateCustomerAddress, owner *int) (*responses.CustomerAddressItem, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "CreateCustomerAddressService", trace.WithAttributes(attribute.String("service", "CreateCustomerAddress")))
 
+	if err := s.customerRepository().CustomerVisible(ctx, customerID, owner); err != nil {
+		s.tracer.TraceEnd(childSpan)
+		return nil, err
+	}
 	address, err := s.customerRepository().CreateCustomerAddress(ctx, customerID, dto.Address, dto.IsDefault)
 
 	s.tracer.TraceEnd(childSpan)
@@ -96,9 +114,13 @@ func (s Service) CreateCustomerAddress(ctx context.Context, customerID int, dto 
 	return &item, nil
 }
 
-func (s Service) CreateCustomerPhone(ctx context.Context, customerID int, dto *dtos.CreateCustomerPhone) (*responses.CustomerPhoneItem, error) {
+func (s Service) CreateCustomerPhone(ctx context.Context, customerID int, dto *dtos.CreateCustomerPhone, owner *int) (*responses.CustomerPhoneItem, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "CreateCustomerPhoneService", trace.WithAttributes(attribute.String("service", "CreateCustomerPhone")))
 
+	if err := s.customerRepository().CustomerVisible(ctx, customerID, owner); err != nil {
+		s.tracer.TraceEnd(childSpan)
+		return nil, err
+	}
 	phone, err := s.customerRepository().CreateCustomerPhone(ctx, customerID, dto.Phone, dto.IsDefault)
 
 	s.tracer.TraceEnd(childSpan)

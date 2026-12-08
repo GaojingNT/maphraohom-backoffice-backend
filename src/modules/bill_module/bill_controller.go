@@ -7,6 +7,7 @@ import (
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/internal/http_response"
 	"maphraohom.app/maphraohom-backoffice/pkg/database/paginator"
+	"maphraohom.app/maphraohom-backoffice/src/access"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/bill_module/dtos"
 	"maphraohom.app/maphraohom-backoffice/src/modules/bill_module/responses"
@@ -28,6 +29,8 @@ import (
 //	@Param			platformTypeId	query	string	false	"filter by platform type id, or none for bills without a platform"
 //	@Param			from	query		string	false	"filter created_at >= this date, YYYY-MM-DD"
 //	@Param			to		query		string	false	"filter created_at <= this date, YYYY-MM-DD"
+//	@Param			createdBy	query	int		false	"filter by issuing user id (needs bill.creator:filter)"
+//	@Param			deleted	query		string	false	"only = list cancelled bills instead (needs bill:view_deleted)"
 //	@Success		200		{object}	paginator.Pagination
 //	@Failure		400		{object}	exception.ErrorResponse
 //	@Failure		500		{object}	exception.ErrorResponse
@@ -50,6 +53,12 @@ func (c Controller) GetBills(f *fiber.Ctx) error {
 	queryFrom := f.Query("from")
 	queryTo := f.Query("to")
 	queryPlatform := f.Query("platformTypeId")
+
+	// Data scope: users with only bill:view:own see the bills they created.
+	owner, creator, deleted, ok := listScope(access.FromCtx(f), f.QueryInt("createdBy", 0), f.Query("deleted"))
+	if !ok {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusForbidden, exception.ForbiddenResponseError, exception.ErrForbidden)
+	}
 
 	if queryType != "" && !models.IsValidBillType(queryType) {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, exception.ParameterError{
@@ -84,6 +93,9 @@ func (c Controller) GetBills(f *fiber.Ctx) error {
 		paginator.WithAttributes("from", queryFrom),
 		paginator.WithAttributes("to", queryTo),
 		paginator.WithAttributes("platform_type_id", queryPlatform),
+		paginator.WithAttributes("owner_id", owner),
+		paginator.WithAttributes("created_by", creator),
+		paginator.WithAttributes("deleted", deleted),
 	)
 
 	responseData, err = c.billService().GetBills(ctx, paginate)
@@ -116,7 +128,7 @@ func (c Controller) GetBill(f *fiber.Ctx) error {
 		err          error
 	)
 
-	responseData, err = c.billService().GetBill(ctx, id)
+	responseData, err = c.billService().GetBill(ctx, id, access.FromCtx(f))
 	if err != nil {
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
@@ -157,12 +169,12 @@ func (c Controller) CreateBill(f *fiber.Ctx) error {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, err)
 	}
 
-	// JwtAuthProtected guards every bill route, so authUser is always set.
-	authUser := f.Locals("authUser").(*models.User)
-
-	responseData, fieldErrors, err := c.billService().CreateBill(ctx, dto, authUser.ID)
+	responseData, fieldErrors, err := c.billService().CreateBill(ctx, dto, access.FromCtx(f))
 	if len(fieldErrors) > 0 {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, fieldErrors...)
+	}
+	if err == exception.ErrNoStoreAssigned {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusForbidden, exception.NoStoreAssignedResponseError, err)
 	}
 	if err != nil {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
@@ -202,7 +214,7 @@ func (c Controller) UpdateBill(f *fiber.Ctx) error {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, err)
 	}
 
-	responseData, fieldErrors, err := c.billService().UpdateBill(ctx, id, dto)
+	responseData, fieldErrors, err := c.billService().UpdateBill(ctx, id, dto, access.FromCtx(f))
 	if len(fieldErrors) > 0 {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, fieldErrors...)
 	}
@@ -240,7 +252,7 @@ func (c Controller) DeleteBill(f *fiber.Ctx) error {
 		err       error
 	)
 
-	err = c.billService().DeleteBill(ctx, id)
+	err = c.billService().DeleteBill(ctx, id, access.FromCtx(f))
 	if err != nil {
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
@@ -282,10 +294,7 @@ func (c Controller) AddSlip(f *fiber.Ctx) error {
 		})
 	}
 
-	// JwtAuthProtected guards every bill route, so authUser is always set.
-	authUser := f.Locals("authUser").(*models.User)
-
-	responseData, err := c.billService().AddSlip(ctx, id, file, authUser.ID)
+	responseData, err := c.billService().AddSlip(ctx, id, file, access.FromCtx(f))
 	if err != nil {
 		switch err {
 		case exception.ErrRecordNotFound:
@@ -326,7 +335,8 @@ func (c Controller) DeleteSlip(f *fiber.Ctx) error {
 		ctx, span = c.m.tracer.TraceStart(f.Context(), "DeleteSlipController", trace.WithAttributes(attribute.String("server", "http"), attribute.String("controller", "DeleteSlip"), attribute.Int("id", id), attribute.Int("slipId", slipID)))
 	)
 
-	if err := c.billService().DeleteSlip(ctx, id, slipID); err != nil {
+	if err := c.billService().DeleteSlip(ctx, id, slipID, access.FromCtx(f)); err != nil {
+
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
 		}

@@ -19,6 +19,11 @@ type Customer struct {
 	Phones []CustomerPhone `json:"phones,omitempty" gorm:"foreignKey:CustomerID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
 
 	// Soft delete
+	// CreatedBy is the user who created the customer. Users with only
+	// customer:view:own (agents) see just their own customers; NULL (rows
+	// from before this was recorded) is visible to customer:view:any only.
+	CreatedBy *int `json:"createdBy" gorm:"column:created_by;null;index;"`
+
 	DeletedAt gorm.DeletedAt `json:"deletedAt,omitempty" gorm:"column:deleted_at;index;"`
 }
 

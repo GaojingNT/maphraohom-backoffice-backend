@@ -31,6 +31,11 @@ type User struct {
 	// can have several owners, and an owner several stores).
 	Stores []Store `json:"stores,omitempty" gorm:"many2many:user_stores;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
 
+	// IsActive false blocks sign-in and every authenticated request
+	// (deactivated agent) while keeping the user, their bills and their
+	// customers — unlike a soft delete, it can be turned back on.
+	IsActive bool `json:"isActive" gorm:"column:is_active;not null;default:true;"`
+
 	// Soft delete
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"column:deleted_at;index;"`
 }

@@ -49,6 +49,12 @@ func (r Repository) Authenticate(ctx context.Context, username string, password 
 
 			log.Println("authUser passed")
 
+			// A deactivated user answers like a wrong password.
+			if !authUser.IsActive {
+				err = exception.ErrInvalidLoginCredential
+				utils.Throw(err)
+			}
+
 			// Attempt password
 			if isAuth, err = r.Attempt(ctx, authUser, password); err != nil {
 				utils.Throw(err)
@@ -127,7 +133,7 @@ func (r Repository) GetUserByID(ctx context.Context, id int) (*models.User, erro
 			if err = r.db.
 				Preload("Role.RoleGroups").
 				Preload("Role.Permissions").
-				Preload("Role.Menus.SubMenus").
+				Preload("Role.Menus").
 				Preload("Stores", func(db *gorm.DB) *gorm.DB { return db.Order("tbl_stores.id") }).
 				First(&user, id).Error; err != nil {
 				utils.Throw(err)

@@ -54,10 +54,11 @@ func (m *Middleware) JwtAuthProtected() func(*fiber.Ctx) error {
 					// Sessions last up to AUTH_SESSION_LIFETIME (30 days by
 					// default), so a valid signature isn't enough — the user
 					// must still exist (soft-deleted users are excluded by
-					// GORM's default scope), or deleting a user wouldn't lock
-					// them out until their token expired.
+					// GORM's default scope) and be active, or deleting or
+					// deactivating a user wouldn't lock them out until their
+					// token expired.
 					var exists int64
-					if err := m.db.Model(&models.User{}).Where("id = ?", user.ID).Count(&exists).Error; err != nil {
+					if err := m.db.Model(&models.User{}).Where("id = ? AND is_active = ?", user.ID, true).Count(&exists).Error; err != nil {
 						exception.SqlErrorMessage = err.Error()
 						return exception.HttpErrorResponseMapping(c, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
 					}

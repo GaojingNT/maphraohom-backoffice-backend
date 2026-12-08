@@ -24,5 +24,10 @@ type BillItem struct {
 	Price decimal.Decimal `json:"price" gorm:"column:price;type:numeric(10,2);not null;"`
 
 	// Subtotal = round(quantity * price, 2), computed server-side.
+	// ReportGroup is a snapshot of products.report_group when the item was
+	// billed, so reclassifying a product never changes past months' agent
+	// totals (see models.ReportGroup*).
+	ReportGroup string `json:"reportGroup" gorm:"column:report_group;size:20;"`
+
 	Subtotal decimal.Decimal `json:"subtotal" gorm:"column:subtotal;type:numeric(12,2);not null;"`
 }

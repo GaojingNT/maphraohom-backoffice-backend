@@ -147,6 +147,7 @@ func AutoMigrate(dbConn *gorm.DB) {
 		models.Bill{},
 		models.BillItem{},
 		models.BillSlip{},
+		models.AgentTarget{},
 	); err != nil {
 		log.Fatal(err)
 	}
@@ -163,6 +164,18 @@ func AutoMigrate(dbConn *gorm.DB) {
 	// Let products use any non-blank unit (same statements as migration
 	// 000006).
 	if err := dbConn.Exec(ProductUnitCheckSQL).Error; err != nil {
+		log.Fatal(err)
+	}
+
+	// Classify products / bill items for agent targets (same statements as
+	// migration 000008). Only touches rows without a report group yet.
+	if err := dbConn.Exec(BackfillReportGroupSQL).Error; err != nil {
+		log.Fatal(err)
+	}
+
+	// Built-in roles, permissions and menus (+ first-rollout admin
+	// assignment) — see SeedRBAC.
+	if err := SeedRBAC(dbConn); err != nil {
 		log.Fatal(err)
 	}
 
