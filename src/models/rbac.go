@@ -101,12 +101,15 @@ type MenuSeed struct {
 // MenuSeeds is the built-in menu tree. The frontend builds its navigation
 // from GET /auth/profile's role.menus (filtered to the user's role).
 var MenuSeeds = []MenuSeed{
-	{KeyName: "dashboard", Label: "แดชบอร์ด", Icon: "layout-dashboard", UrlPath: "/dashboard", SortOrder: 10, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "bills", Label: "บิล", Icon: "receipt", UrlPath: "/bills", SortOrder: 20, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "bills.list", Parent: "bills", Label: "รายการบิล", Icon: "list", UrlPath: "/bills", SortOrder: 10, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "bills.create", Parent: "bills", Label: "สร้างบิล", Icon: "plus", UrlPath: "/create", SortOrder: 20, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "bills.deleted", Parent: "bills", Label: "บิลที่ยกเลิก", Icon: "trash", UrlPath: "/bills?deleted=only", SortOrder: 30, Roles: []string{RoleAdmin}},
+	// รายงาน is one menu with two tabs: the shop overview and agent
+	// performance vs target.
 	{KeyName: "report", Label: "รายงาน", Icon: "chart", UrlPath: "/report", SortOrder: 30, Roles: []string{RoleAdmin, RoleAgent}},
+	{KeyName: "report.overview", Parent: "report", Label: "ภาพรวมร้าน", Icon: "chart", UrlPath: "/report", SortOrder: 10, Roles: []string{RoleAdmin, RoleAgent}},
+	{KeyName: "dashboard", Parent: "report", Label: "ตัวแทน · เป้า", Icon: "target", UrlPath: "/dashboard", SortOrder: 20, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "settings", Label: "ตั้งค่า", Icon: "settings", UrlPath: "/admin", SortOrder: 40, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "settings.profile", Parent: "settings", Label: "โปรไฟล์", Icon: "user", UrlPath: "/admin/profile", SortOrder: 10, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "settings.store", Parent: "settings", Label: "ร้านค้า", Icon: "store", UrlPath: "/admin/store", SortOrder: 20, Roles: []string{RoleAdmin}},

@@ -65,7 +65,7 @@ func (r Repository) GetStoreByID(ctx context.Context, id int) (models.Store, err
 
 	utils.Block{
 		Try: func() {
-			if err = r.db.Preload("Owners").First(&store, id).Error; err != nil {
+			if err = r.db.Preload("Owners", ownersOnly).First(&store, id).Error; err != nil {
 				utils.Throw(err)
 			}
 		},
@@ -124,7 +124,7 @@ func (r Repository) UpdateStore(ctx context.Context, id int, input UpdateStoreIn
 
 			// Reload with owners for the response — loaded only after Save
 			// so Save never touches the ownership rows.
-			if err = r.db.Preload("Owners").First(&store, id).Error; err != nil {
+			if err = r.db.Preload("Owners", ownersOnly).First(&store, id).Error; err != nil {
 				utils.Throw(err)
 			}
 		},
@@ -271,4 +271,12 @@ func (r Repository) GetLastPrices(ctx context.Context, storeID int, billType str
 	}
 
 	return rows, nil
+}
+
+// ownersOnly preloads a store's owners without its agents — agents are
+// linked to their store through the same tbl_user_stores, but they issue
+// bills for it, they don't own it.
+func ownersOnly(db *gorm.DB) *gorm.DB {
+	return db.Where("tbl_users.role_id IS NULL OR tbl_users.role_id NOT IN (?)",
+		db.Session(&gorm.Session{NewDB: true}).Model(&models.Role{}).Select("id").Where("name = ?", models.RoleAgent))
 }
