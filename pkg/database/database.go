@@ -173,6 +173,18 @@ func AutoMigrate(dbConn *gorm.DB) {
 		log.Fatal(err)
 	}
 
+	// Agent targets are in kilograms now: the retired baht column may stay
+	// empty (see RelaxTargetAmountSQL).
+	if err := dbConn.Exec(RelaxTargetAmountSQL).Error; err != nil {
+		log.Fatal(err)
+	}
+
+	// Litres per coconut-water bottle, and the 250 ml product.
+	if err := dbConn.Exec(BackfillLitersSQL).Error; err != nil {
+		log.Fatal(err)
+	}
+	SeedProducts(dbConn)
+
 	// Built-in roles, permissions and menus (+ first-rollout admin
 	// assignment) — see SeedRBAC.
 	if err := SeedRBAC(dbConn); err != nil {

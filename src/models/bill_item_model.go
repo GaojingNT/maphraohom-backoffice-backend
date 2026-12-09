@@ -29,5 +29,9 @@ type BillItem struct {
 	// totals (see models.ReportGroup*).
 	ReportGroup string `json:"reportGroup" gorm:"column:report_group;size:20;"`
 
+	// LitersPerUnit is a snapshot of products.liters_per_unit (nil when the
+	// product isn't measured in litres): litres = quantity × this.
+	LitersPerUnit *decimal.Decimal `json:"litersPerUnit" gorm:"column:liters_per_unit;type:numeric(8,3);null;"`
+
 	Subtotal decimal.Decimal `json:"subtotal" gorm:"column:subtotal;type:numeric(12,2);not null;"`
 }

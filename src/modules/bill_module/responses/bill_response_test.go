@@ -137,3 +137,66 @@ func TestBillListItem_PlatformType(t *testing.T) {
 		t.Errorf("platformType = %+v", p)
 	}
 }
+
+// An agent's bill carries both receipt signers; their signatures are ready
+// URLs, and the createdBy summary still never includes a signature.
+func TestBillDetailResponse_AgentReceiptSigners(t *testing.T) {
+	admin := &models.User{BaseModel: models.BaseModel{ID: 1}, FirstName: "แอดมิน", LastName: "ผู้อนุมัติ", Signature: "user/signature/admin.png"}
+	agent := &models.User{
+		BaseModel:     models.BaseModel{ID: 7},
+		FirstName:     "ตัวแทน",
+		LastName:      "ขายดี",
+		Signature:     "user/signature/agent.png",
+		Role:          &models.Role{Name: models.RoleAgent},
+		CreatedByUser: admin,
+	}
+	agentID := 7
+	out := makeJSON(t, models.Bill{CreatedBy: &agentID, Creator: agent})
+
+	var signer, authorizer BillSignerResponse
+	if err := json.Unmarshal(out["agentSigner"], &signer); err != nil {
+		t.Fatalf("agentSigner: %v (%s)", err, out["agentSigner"])
+	}
+	if err := json.Unmarshal(out["authorizer"], &authorizer); err != nil {
+		t.Fatalf("authorizer: %v (%s)", err, out["authorizer"])
+	}
+	if signer.Name != "ตัวแทน ขายดี" || signer.Signature != "/api/v1/files/user/signature/agent.png" {
+		t.Errorf("agentSigner = %+v", signer)
+	}
+	if authorizer.Name != "แอดมิน ผู้อนุมัติ" || authorizer.Signature != "/api/v1/files/user/signature/admin.png" {
+		t.Errorf("authorizer = %+v", authorizer)
+	}
+	if strings.Contains(string(out["createdBy"]), "signature") {
+		t.Errorf("createdBy leaks the signature: %s", out["createdBy"])
+	}
+}
+
+// Unknown creator (an agent created before it was recorded): the agent
+// signs, the authorised signatory is null so the footer leaves it blank.
+func TestBillDetailResponse_AgentWithoutRecordedCreator(t *testing.T) {
+	agent := &models.User{BaseModel: models.BaseModel{ID: 7}, FirstName: "ตัวแทน", Role: &models.Role{Name: models.RoleAgent}}
+	out := makeJSON(t, models.Bill{Creator: agent})
+	if string(out["agentSigner"]) == "null" {
+		t.Error("agentSigner should be set")
+	}
+	if string(out["authorizer"]) != "null" {
+		t.Errorf("authorizer = %s, want null", out["authorizer"])
+	}
+	// No signature uploaded → empty URL, not a broken "/files/" link.
+	if !strings.Contains(string(out["agentSigner"]), `"signature":""`) {
+		t.Errorf("agentSigner = %s", out["agentSigner"])
+	}
+}
+
+// Bills issued by anyone but an agent print the footer as before.
+func TestBillDetailResponse_NoSignersForAdminBill(t *testing.T) {
+	admin := &models.User{BaseModel: models.BaseModel{ID: 1}, FirstName: "แอดมิน", Role: &models.Role{Name: models.RoleAdmin}}
+	out := makeJSON(t, models.Bill{Creator: admin})
+	if string(out["agentSigner"]) != "null" || string(out["authorizer"]) != "null" {
+		t.Errorf("admin bill signers = %s / %s, want null", out["agentSigner"], out["authorizer"])
+	}
+	out = makeJSON(t, models.Bill{})
+	if string(out["agentSigner"]) != "null" || string(out["authorizer"]) != "null" {
+		t.Errorf("bill without creator signers = %s / %s, want null", out["agentSigner"], out["authorizer"])
+	}
+}

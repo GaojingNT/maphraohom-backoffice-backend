@@ -14,14 +14,20 @@ import (
 )
 
 // UpdateProfileInput is the self-editable subset of a user — the signature
-// is only ever changed through UpdateUserSignature.
+// and avatar are only ever changed through UpdateUserImage. Email, Address
+// and NationalID are nil unless the caller may change them (admins): nil
+// leaves the stored value alone.
 type UpdateProfileInput struct {
-	FirstName string
-	LastName  string
-	Email     string
+	FirstName  string
+	LastName   string
+	Phone      string
+	Email      *string
+	Address    *string
+	NationalID *string
 }
 
-// UpdateProfile replaces the user's first name, last name and email.
+// UpdateProfile replaces the user's name and phone, and — when the input
+// carries them — email, address and national ID.
 // Returns exception.ErrEmailAlreadyTaken if another user (soft-deleted
 // ones included — tbl_users.email's unique index covers them too) already
 // has that email.
@@ -35,25 +41,35 @@ func (r Repository) UpdateProfile(ctx context.Context, id int, input UpdateProfi
 
 	utils.Block{
 		Try: func() {
-			if err = r.db.Unscoped().
-				Model(&models.User{}).
-				Where("LOWER(email) = LOWER(?) AND id <> ?", input.Email, id).
-				Count(&taken).Error; err != nil {
-				utils.Throw(err)
+			updates := map[string]interface{}{
+				"first_name": input.FirstName,
+				"last_name":  input.LastName,
+				"phone":      input.Phone,
 			}
-			if taken > 0 {
-				err = exception.ErrEmailAlreadyTaken
-				utils.Throw(err)
+			if input.Email != nil {
+				if err = r.db.Unscoped().
+					Model(&models.User{}).
+					Where("LOWER(email) = LOWER(?) AND id <> ?", *input.Email, id).
+					Count(&taken).Error; err != nil {
+					utils.Throw(err)
+				}
+				if taken > 0 {
+					err = exception.ErrEmailAlreadyTaken
+					utils.Throw(err)
+				}
+				updates["email"] = *input.Email
+			}
+			if input.Address != nil {
+				updates["address"] = *input.Address
+			}
+			if input.NationalID != nil {
+				updates["national_id"] = *input.NationalID
 			}
 
 			result = r.db.
 				Model(&models.User{}).
 				Where("id = ?", id).
-				Updates(map[string]interface{}{
-					"first_name": input.FirstName,
-					"last_name":  input.LastName,
-					"email":      input.Email,
-				})
+				Updates(updates)
 			if err = result.Error; err != nil {
 				utils.Throw(err)
 			}
@@ -80,7 +96,19 @@ func (r Repository) UpdateProfile(ctx context.Context, id int, input UpdateProfi
 	return err
 }
 
+// userImageColumns are the user columns that hold an uploaded image's
+// object key — the only values GetUserImageKey/UpdateUserImage accept.
+var userImageColumns = map[string]bool{"signature": true, "avatar": true}
+
 func (r Repository) GetUserSignatureKey(ctx context.Context, id int) (string, error) {
+	return r.GetUserImageKey(ctx, id, "signature")
+}
+
+func (r Repository) UpdateUserSignature(ctx context.Context, id int, key string) error {
+	return r.UpdateUserImage(ctx, id, "signature", key)
+}
+
+func (r Repository) GetUserImageKey(ctx context.Context, id int, column string) (string, error) {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "GetUserSignatureKeyRepository", trace.WithAttributes(attribute.String("repository", "GetUserSignatureKey"), attribute.Int64("id", int64(id))))
 		user         models.User
@@ -89,7 +117,10 @@ func (r Repository) GetUserSignatureKey(ctx context.Context, id int) (string, er
 
 	utils.Block{
 		Try: func() {
-			if err = r.db.Select("id", "signature").First(&user, id).Error; err != nil {
+			if !userImageColumns[column] {
+				utils.Throw(exception.ErrInvalidRequestParameter)
+			}
+			if err = r.db.Select("id", column).First(&user, id).Error; err != nil {
 				utils.Throw(err)
 			}
 		},
@@ -113,10 +144,13 @@ func (r Repository) GetUserSignatureKey(ctx context.Context, id int) (string, er
 		return "", err
 	}
 
+	if column == "avatar" {
+		return user.Avatar, nil
+	}
 	return user.Signature, nil
 }
 
-func (r Repository) UpdateUserSignature(ctx context.Context, id int, key string) error {
+func (r Repository) UpdateUserImage(ctx context.Context, id int, column string, key string) error {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "UpdateUserSignatureRepository", trace.WithAttributes(attribute.String("repository", "UpdateUserSignature"), attribute.Int64("id", int64(id))))
 		err          error
@@ -124,9 +158,13 @@ func (r Repository) UpdateUserSignature(ctx context.Context, id int, key string)
 
 	utils.Block{
 		Try: func() {
-			if err = r.db.Model(&models.User{}).Where("id = ?", id).Update("signature", key).Error; err != nil {
+			if !userImageColumns[column] {
+				utils.Throw(exception.ErrInvalidRequestParameter)
+			}
+			if err = r.db.Model(&models.User{}).Where("id = ?", id).Update(column, key).Error; err != nil {
 				utils.Throw(err)
 			}
+
 		},
 		Catch: func(e utils.Exception) {
 			err = e.(error)
