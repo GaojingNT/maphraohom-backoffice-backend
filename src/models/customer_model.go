@@ -24,6 +24,11 @@ type Customer struct {
 	// from before this was recorded) is visible to customer:view:any only.
 	CreatedBy *int `json:"createdBy" gorm:"column:created_by;null;index;"`
 
+	// IsSupplier marks a customer who also ships goods for us (ฝากส่ง) — they
+	// appear as a fulfillment channel on receipt bills and get a monthly
+	// statement. Admin-only.
+	IsSupplier bool `json:"isSupplier" gorm:"column:is_supplier;not null;default:false;"`
+
 	DeletedAt gorm.DeletedAt `json:"deletedAt,omitempty" gorm:"column:deleted_at;index;"`
 }
 

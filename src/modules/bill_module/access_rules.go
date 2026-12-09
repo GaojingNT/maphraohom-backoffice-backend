@@ -31,6 +31,9 @@ func applyCreateFieldRules(dto *dtos.CreateBill, a *access.Access) error {
 	if !a.Can(models.PermBillPlatformEdit) {
 		dto.PlatformTypeID = nil
 	}
+	if !a.Can(models.PermBillFulfillment) {
+		dto.Fulfillment = dtos.Fulfillment{}
+	}
 	return nil
 }
 
@@ -46,6 +49,13 @@ func applyUpdateFieldRules(dto *dtos.UpdateBill, current models.Bill, a *access.
 	}
 	if !a.Can(models.PermBillPlatformEdit) {
 		dto.PlatformTypeID = current.PlatformTypeID
+	}
+	if !a.Can(models.PermBillFulfillment) {
+		dto.Fulfillment = dtos.Fulfillment{
+			FulfillmentType:       current.FulfillmentType,
+			FulfillmentSupplierID: current.FulfillmentSupplierID,
+			SettlesSupplierPeriod: current.SettlesSupplierPeriod,
+		}
 	}
 }
 

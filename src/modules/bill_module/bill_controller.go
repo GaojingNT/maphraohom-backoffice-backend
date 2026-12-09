@@ -59,6 +59,18 @@ func (c Controller) GetBills(f *fiber.Ctx) error {
 	if !ok {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusForbidden, exception.ForbiddenResponseError, exception.ErrForbidden)
 	}
+	// ?fulfillment= (stock | supplier | none): admins only, ignored otherwise.
+	fulfillment := ""
+	if access.FromCtx(f).Can(models.PermBillFulfillment) {
+		fulfillment = f.Query("fulfillment")
+		if !validFulfillmentFilter(fulfillment) {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, exception.ParameterError{
+				FailedField: "fulfillment",
+				Tag:         "oneof=stock supplier none",
+				Value:       fulfillment,
+			})
+		}
+	}
 
 	if queryType != "" && !models.IsValidBillType(queryType) {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, exception.ParameterError{
@@ -96,11 +108,15 @@ func (c Controller) GetBills(f *fiber.Ctx) error {
 		paginator.WithAttributes("owner_id", owner),
 		paginator.WithAttributes("created_by", creator),
 		paginator.WithAttributes("deleted", deleted),
+		paginator.WithAttributes("fulfillment", fulfillment),
 	)
 
 	responseData, err = c.billService().GetBills(ctx, paginate)
 	if err != nil {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
+	}
+	if items, ok := responseData.Data.([]responses.BillListItem); ok {
+		HideFulfillmentList(access.FromCtx(f), items)
 	}
 
 	c.m.tracer.TraceEnd(span)
@@ -129,6 +145,7 @@ func (c Controller) GetBill(f *fiber.Ctx) error {
 	)
 
 	responseData, err = c.billService().GetBill(ctx, id, access.FromCtx(f))
+	HideFulfillmentDetail(access.FromCtx(f), responseData)
 	if err != nil {
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
@@ -170,6 +187,7 @@ func (c Controller) CreateBill(f *fiber.Ctx) error {
 	}
 
 	responseData, fieldErrors, err := c.billService().CreateBill(ctx, dto, access.FromCtx(f))
+	HideFulfillmentDetail(access.FromCtx(f), responseData)
 	if len(fieldErrors) > 0 {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, fieldErrors...)
 	}
@@ -215,6 +233,7 @@ func (c Controller) UpdateBill(f *fiber.Ctx) error {
 	}
 
 	responseData, fieldErrors, err := c.billService().UpdateBill(ctx, id, dto, access.FromCtx(f))
+	HideFulfillmentDetail(access.FromCtx(f), responseData)
 	if len(fieldErrors) > 0 {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, fieldErrors...)
 	}
