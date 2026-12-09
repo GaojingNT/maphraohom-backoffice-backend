@@ -63,6 +63,13 @@ const (
 	PermProfileUpdate   = "profile:update"
 	PermProfileIdentity = "profile.identity:update"
 	PermProductManage   = "product:manage"
+
+	// Stock (คลัง) and suppliers (ฝากส่ง): the warehouse, the suppliers list
+	// and their monthly statements. Admin-only.
+	PermStockManage = "stock:manage"
+	// Choose (and see) a receipt bill's fulfillment channel, and link a
+	// payment bill to the supplier month it pays for. Admin-only.
+	PermBillFulfillment = "bill.fulfillment:update"
 )
 
 // AllPermissions is every permission the app checks — the admin role gets
@@ -77,6 +84,7 @@ var AllPermissions = []string{
 	PermStoreManage, PermPlatformManage,
 	PermUserView, PermUserCreate, PermUserUpdate, PermUserDelete,
 	PermProfileUpdate, PermProfileIdentity, PermProductManage,
+	PermStockManage, PermBillFulfillment,
 }
 
 // AgentPermissions is what a newly seeded agent role gets.
@@ -112,6 +120,11 @@ var MenuSeeds = []MenuSeed{
 	{KeyName: "report", Label: "รายงาน", Icon: "chart", UrlPath: "/report", SortOrder: 30, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "report.overview", Parent: "report", Label: "ภาพรวมร้าน", Icon: "chart", UrlPath: "/report", SortOrder: 10, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "dashboard", Parent: "report", Label: "ตัวแทน · เป้า", Icon: "target", UrlPath: "/dashboard", SortOrder: 20, Roles: []string{RoleAdmin, RoleAgent}},
+	// คลัง: the warehouse balance, and suppliers (ฝากส่ง) with their
+	// monthly statements. Admin-only.
+	{KeyName: "stock", Label: "คลัง", Icon: "warehouse", UrlPath: "/stock", SortOrder: 35, Roles: []string{RoleAdmin}},
+	{KeyName: "stock.balance", Parent: "stock", Label: "คลังสินค้า", Icon: "warehouse", UrlPath: "/stock", SortOrder: 10, Roles: []string{RoleAdmin}},
+	{KeyName: "stock.suppliers", Parent: "stock", Label: "ฝากส่ง", Icon: "truck", UrlPath: "/stock/suppliers", SortOrder: 20, Roles: []string{RoleAdmin}},
 	{KeyName: "settings", Label: "ตั้งค่า", Icon: "settings", UrlPath: "/admin", SortOrder: 40, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "settings.profile", Parent: "settings", Label: "โปรไฟล์", Icon: "user", UrlPath: "/admin/profile", SortOrder: 10, Roles: []string{RoleAdmin, RoleAgent}},
 	{KeyName: "settings.store", Parent: "settings", Label: "ร้านค้า", Icon: "store", UrlPath: "/admin/store", SortOrder: 20, Roles: []string{RoleAdmin}},

@@ -45,3 +45,31 @@ func TestUserCreatedByUserIsSelfReference(t *testing.T) {
 		t.Error("User must not have a field named CreatedBy (see the test above)")
 	}
 }
+
+// Relations added later must stay belongs-to as well — each foreignKey tag
+// must not name a field that also exists on the related model.
+func TestOtherBelongsToRelations(t *testing.T) {
+	cases := []struct {
+		model any
+		name  string
+		fk    string
+	}{
+		{&Bill{}, "FulfillmentSupplier", "fulfillment_supplier_id"},
+		{&StockMovement{}, "Creator", "created_by"},
+		{&StockMovement{}, "Product", "product_id"},
+		{&AgentTarget{}, "User", "user_id"},
+	}
+	for _, c := range cases {
+		s, err := schema.Parse(c.model, &sync.Map{}, schema.NamingStrategy{TablePrefix: "tbl_"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel := s.Relationships.Relations[c.name]
+		if rel == nil {
+			t.Fatalf("%s.%s relation missing", s.Name, c.name)
+		}
+		if rel.Type != schema.BelongsTo || rel.References[0].ForeignKey.DBName != c.fk {
+			t.Errorf("%s.%s = %s on %s, want belongs_to on %s", s.Name, c.name, rel.Type, rel.References[0].ForeignKey.DBName, c.fk)
+		}
+	}
+}

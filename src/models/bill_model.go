@@ -45,6 +45,22 @@ type Bill struct {
 	PlatformTypeID *int          `json:"platformTypeId" gorm:"column:platform_type_id;null;index;"`
 	PlatformType   *PlatformType `json:"platformType,omitempty" gorm:"foreignKey:PlatformTypeID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT;"`
 
+	// Fulfillment: how a receipt bill's goods reach the customer — from our
+	// own stock (FulfillmentStock: its coconut-meat kg come out of the
+	// warehouse) or shipped by a supplier (FulfillmentSupplier, with
+	// FulfillmentSupplierID = a customer flagged is_supplier: its kg land on
+	// that supplier's monthly statement). Both nil = not set (every bill from
+	// before this existed). Set by admins only (bill.fulfillment:update);
+	// never shown to agents.
+	FulfillmentType       *string   `json:"fulfillmentType" gorm:"column:fulfillment_type;size:20;null;index;"`
+	FulfillmentSupplierID *int      `json:"fulfillmentSupplierId" gorm:"column:fulfillment_supplier_id;null;index;"`
+	FulfillmentSupplier   *Customer `json:"-" gorm:"foreignKey:FulfillmentSupplierID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT;"`
+
+	// SettlesSupplierPeriod links a payment bill to the supplier month it
+	// pays for ("YYYY-MM") — the bill's counterparty (CustomerID) is the
+	// supplier. Shown as paid on that month's statement. nil otherwise.
+	SettlesSupplierPeriod *string `json:"settlesSupplierPeriod" gorm:"column:settles_supplier_period;size:7;null;"`
+
 	// Line items — one bill can carry several products.
 	Items []BillItem `json:"items,omitempty" gorm:"foreignKey:BillID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
 

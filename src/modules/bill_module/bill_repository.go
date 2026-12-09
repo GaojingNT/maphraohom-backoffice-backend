@@ -61,6 +61,10 @@ type CreateBillInput struct {
 	Total           decimal.Decimal
 	Items           []CreateBillItemInput
 	PlatformTypeID  *int
+	// Fulfillment fields, already validated/decided by the service.
+	FulfillmentType       *string
+	FulfillmentSupplierID *int
+	SettlesSupplierPeriod *string
 	// CreatedAt back-/post-dates the bill when set — nil means "now" (the
 	// database column's own default). Never affects book/receipt numbering,
 	// which is scoped by the real server clock's calendar year regardless.
@@ -88,6 +92,10 @@ type UpdateBillInput struct {
 	Total           decimal.Decimal
 	Items           []CreateBillItemInput
 	PlatformTypeID  *int
+	// Fulfillment fields, already validated/decided by the service.
+	FulfillmentType       *string
+	FulfillmentSupplierID *int
+	SettlesSupplierPeriod *string
 	// Owner limits the update to bills this user created (nil = any bill).
 	Owner *int
 	// UpdatedBy is the logged-in user editing the bill.
@@ -123,6 +131,7 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	ownerAttribute, _ := pagination.GetIntAttribute("owner_id")
 	createdByAttribute, _ := pagination.GetIntAttribute("created_by")
 	deletedAttribute, _ := pagination.GetStringAttribute("deleted")
+	fulfillmentAttribute, _ := pagination.GetStringAttribute("fulfillment")
 
 	// Set tracing attributes
 	r.tracer.SetAttributes(childSpan, attribute.String("search", searchAttribute))
@@ -142,6 +151,15 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	// created_by: the admin's "issued by" filter.
 	if createdByAttribute != 0 {
 		tx = tx.Where("created_by = ?", createdByAttribute)
+	}
+	// fulfillment: stock | supplier | none (not set) — admins only (the
+	// controller drops it for anyone else).
+	switch fulfillmentAttribute {
+	case models.FulfillmentStock, models.FulfillmentSupplier:
+		tx = tx.Where("fulfillment_type = ?", fulfillmentAttribute)
+	case FulfillmentFilterNone:
+		// Only receipt bills have a channel; payment bills never do.
+		tx = tx.Where("fulfillment_type IS NULL AND type = ?", models.BillTypeReceipt)
 	}
 	if typeAttribute != "" {
 		tx = tx.Where("type = ?", typeAttribute)
@@ -172,6 +190,7 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 				Preload("PlatformType").
 				Preload("Creator", selectUserName).
 				Preload("Deleter", selectUserName).
+				Preload("FulfillmentSupplier", selectCustomerName).
 				Scopes(models.SearchingScope(models.BillSearchable(), searchAttribute, searchByAttribute)).
 				Scopes(paginator.Paginate(bills, pagination, tx)).
 				Find(&bills).Error; err != nil {
@@ -521,6 +540,7 @@ func preloadBillDetail(db *gorm.DB) *gorm.DB {
 		Preload("Slips", func(db *gorm.DB) *gorm.DB {
 			return db.Order("id")
 		}).
+		Preload("FulfillmentSupplier", selectCustomerName).
 		Preload("Creator", selectCreatorForReceipt).
 		Preload("Creator.Role", func(db *gorm.DB) *gorm.DB { return db.Select("id", "name") }).
 		Preload("Creator.CreatedByUser", selectSignerUser).
@@ -533,6 +553,12 @@ func preloadBillDetail(db *gorm.DB) *gorm.DB {
 // decides what leaves the API — the signature never goes into createdBy.
 func selectCreatorForReceipt(db *gorm.DB) *gorm.DB {
 	return db.Unscoped().Select("id", "first_name", "last_name", "signature", "role_id", "created_by")
+}
+
+// selectCustomerName is a customer's id and name (unscoped — a bill keeps
+// showing its supplier after that customer is removed).
+func selectCustomerName(db *gorm.DB) *gorm.DB {
+	return db.Unscoped().Select("id", "name")
 }
 
 // selectSignerUser is a signatory's name and signature only.
@@ -578,20 +604,23 @@ func (r Repository) BillVisible(ctx context.Context, id int, owner *int) error {
 // start nil: a new bill has never been edited and has no slip yet.
 func newBill(input CreateBillInput, bookNo int, receiptNo int, customerID int) models.Bill {
 	bill := models.Bill{
-		StoreID:         input.StoreID,
-		Type:            input.Type,
-		CustomerID:      &customerID,
-		BookNo:          bookNo,
-		ReceiptNo:       receiptNo,
-		CustomerName:    input.CustomerName,
-		CustomerAddress: input.CustomerAddress,
-		CustomerPhone:   input.CustomerPhone,
-		Discount:        input.Discount,
-		ShippingFee:     input.ShippingFee,
-		Total:           input.Total,
-		PlatformTypeID:  input.PlatformTypeID,
-		Slip:            nil,
-		CreatedBy:       input.CreatedBy,
+		StoreID:               input.StoreID,
+		Type:                  input.Type,
+		CustomerID:            &customerID,
+		BookNo:                bookNo,
+		ReceiptNo:             receiptNo,
+		CustomerName:          input.CustomerName,
+		CustomerAddress:       input.CustomerAddress,
+		CustomerPhone:         input.CustomerPhone,
+		Discount:              input.Discount,
+		ShippingFee:           input.ShippingFee,
+		Total:                 input.Total,
+		PlatformTypeID:        input.PlatformTypeID,
+		FulfillmentType:       input.FulfillmentType,
+		FulfillmentSupplierID: input.FulfillmentSupplierID,
+		SettlesSupplierPeriod: input.SettlesSupplierPeriod,
+		Slip:                  nil,
+		CreatedBy:             input.CreatedBy,
 	}
 	// A caller-supplied CreatedAt back-/post-dates the bill — GORM only
 	// auto-fills CreatedAt when it's still the zero value, so setting it
@@ -614,6 +643,9 @@ func applyBillUpdate(bill *models.Bill, input UpdateBillInput, customerID int, n
 	bill.ShippingFee = input.ShippingFee
 	bill.Total = input.Total
 	bill.PlatformTypeID = input.PlatformTypeID
+	bill.FulfillmentType = input.FulfillmentType
+	bill.FulfillmentSupplierID = input.FulfillmentSupplierID
+	bill.SettlesSupplierPeriod = input.SettlesSupplierPeriod
 	bill.EditedAt = &now
 	bill.UpdatedBy = input.UpdatedBy
 }
@@ -816,7 +848,7 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 				// The slip columns are owned by the slip endpoints — omit
 				// them so a concurrent slip change isn't overwritten with
 				// the values loaded above.
-				if txErr := tx.Omit("slip", "slip_uploaded_at", "Slips", "PlatformType", "Creator", "Deleter").Save(&bill).Error; txErr != nil {
+				if txErr := tx.Omit("slip", "slip_uploaded_at", "Slips", "PlatformType", "Creator", "Deleter", "FulfillmentSupplier").Save(&bill).Error; txErr != nil {
 					return txErr
 				}
 
@@ -1188,4 +1220,16 @@ func (r Repository) DeleteBillSlip(ctx context.Context, billID int, slipID int) 
 	}
 
 	return slip.ObjectKey, nil
+}
+
+// SupplierExists reports whether a live customer with this id is flagged as
+// a supplier (is_supplier).
+func (r Repository) SupplierExists(ctx context.Context, id int) (bool, error) {
+	var count int64
+	if err := r.db.Model(&models.Customer{}).Where("id = ? AND is_supplier", id).Count(&count).Error; err != nil {
+		r.logger.Error(err.Error())
+		exception.SqlErrorMessage = err.Error()
+		return false, exception.ErrDbQueryStatement
+	}
+	return count > 0, nil
 }

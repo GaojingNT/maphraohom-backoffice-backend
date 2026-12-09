@@ -233,25 +233,35 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 	createdBy := a.UserID
 
 	pricedItems, total, fieldErrors, err := s.validateAndPrice(ctx, billType, dto.CustomerID, customerOwner, dto.PlatformTypeID, dto.Discount, dto.ShippingFee, dto.Items)
-	if err != nil || len(fieldErrors) > 0 {
-		return nil, fieldErrors, err
+	if err != nil {
+		return nil, nil, err
+	}
+	fulfillmentErrors, err := s.fulfillmentFor(ctx, a, billType, dto.CustomerID, &dto.Fulfillment)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fieldErrors = append(fieldErrors, fulfillmentErrors...); len(fieldErrors) > 0 {
+		return nil, fieldErrors, nil
 	}
 
 	bill, err := s.billRepository().CreateBill(ctx, CreateBillInput{
-		CustomerOwner:   customerOwner,
-		Type:            billType,
-		StoreID:         dto.StoreID,
-		CustomerID:      dto.CustomerID,
-		CustomerName:    dto.CustomerName,
-		CustomerAddress: dto.CustomerAddress,
-		CustomerPhone:   dto.CustomerPhone,
-		Discount:        dto.Discount,
-		ShippingFee:     dto.ShippingFee,
-		Total:           total,
-		Items:           pricedItems,
-		PlatformTypeID:  dto.PlatformTypeID,
-		CreatedAt:       dto.CreatedAt,
-		CreatedBy:       &createdBy,
+		FulfillmentType:       dto.FulfillmentType,
+		FulfillmentSupplierID: dto.FulfillmentSupplierID,
+		SettlesSupplierPeriod: dto.SettlesSupplierPeriod,
+		CustomerOwner:         customerOwner,
+		Type:                  billType,
+		StoreID:               dto.StoreID,
+		CustomerID:            dto.CustomerID,
+		CustomerName:          dto.CustomerName,
+		CustomerAddress:       dto.CustomerAddress,
+		CustomerPhone:         dto.CustomerPhone,
+		Discount:              dto.Discount,
+		ShippingFee:           dto.ShippingFee,
+		Total:                 total,
+		Items:                 pricedItems,
+		PlatformTypeID:        dto.PlatformTypeID,
+		CreatedAt:             dto.CreatedAt,
+		CreatedBy:             &createdBy,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -275,7 +285,7 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 	}
 
 	// Locked fields come from the bill itself, not the request.
-	if !a.Can(models.PermBillStoreUpdate) || !a.Can(models.PermBillTypeUpdate) || !a.Can(models.PermBillPlatformEdit) {
+	if !a.Can(models.PermBillStoreUpdate) || !a.Can(models.PermBillTypeUpdate) || !a.Can(models.PermBillPlatformEdit) || !a.Can(models.PermBillFulfillment) {
 		current, err := s.billRepository().GetBillByID(ctx, id, owner, false)
 		if err != nil {
 			return nil, nil, err
@@ -292,25 +302,35 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 	updatedBy := a.UserID
 
 	pricedItems, total, fieldErrors, err := s.validateAndPrice(ctx, billType, dto.CustomerID, customerOwner, dto.PlatformTypeID, dto.Discount, dto.ShippingFee, dto.Items)
-	if err != nil || len(fieldErrors) > 0 {
-		return nil, fieldErrors, err
+	if err != nil {
+		return nil, nil, err
+	}
+	fulfillmentErrors, err := s.fulfillmentFor(ctx, a, billType, dto.CustomerID, &dto.Fulfillment)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fieldErrors = append(fieldErrors, fulfillmentErrors...); len(fieldErrors) > 0 {
+		return nil, fieldErrors, nil
 	}
 
 	bill, err := s.billRepository().UpdateBill(ctx, id, UpdateBillInput{
-		Owner:           owner,
-		UpdatedBy:       &updatedBy,
-		CustomerOwner:   customerOwner,
-		Type:            billType,
-		StoreID:         dto.StoreID,
-		CustomerID:      dto.CustomerID,
-		CustomerName:    dto.CustomerName,
-		CustomerAddress: dto.CustomerAddress,
-		CustomerPhone:   dto.CustomerPhone,
-		Discount:        dto.Discount,
-		ShippingFee:     dto.ShippingFee,
-		Total:           total,
-		Items:           pricedItems,
-		PlatformTypeID:  dto.PlatformTypeID,
+		FulfillmentType:       dto.FulfillmentType,
+		FulfillmentSupplierID: dto.FulfillmentSupplierID,
+		SettlesSupplierPeriod: dto.SettlesSupplierPeriod,
+		Owner:                 owner,
+		UpdatedBy:             &updatedBy,
+		CustomerOwner:         customerOwner,
+		Type:                  billType,
+		StoreID:               dto.StoreID,
+		CustomerID:            dto.CustomerID,
+		CustomerName:          dto.CustomerName,
+		CustomerAddress:       dto.CustomerAddress,
+		CustomerPhone:         dto.CustomerPhone,
+		Discount:              dto.Discount,
+		ShippingFee:           dto.ShippingFee,
+		Total:                 total,
+		Items:                 pricedItems,
+		PlatformTypeID:        dto.PlatformTypeID,
 	})
 	if err != nil {
 		return nil, nil, err

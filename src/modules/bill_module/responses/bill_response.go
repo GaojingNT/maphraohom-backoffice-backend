@@ -34,6 +34,10 @@ type (
 		// (GET /bills?deleted=only).
 		DeletedAt *time.Time           `json:"deletedAt"`
 		DeletedBy *BillCreatorResponse `json:"deletedBy"`
+		// Fulfillment channel (admins only — stripped for anyone else):
+		// "stock", "supplier" with FulfillmentSupplier, or null when not set.
+		FulfillmentType     *string              `json:"fulfillmentType"`
+		FulfillmentSupplier *BillCounterpartyRef `json:"fulfillmentSupplier"`
 	}
 
 	// BillItemDetail is one line item within BillDetailResponse.
@@ -91,14 +95,20 @@ type (
 		// agent signs on the right as the authorised signatory (null when
 		// that admin isn't known — the footer then leaves the space blank).
 		// On any other bill both are null and the footer is unchanged.
-		AgentSigner    *BillSignerResponse  `json:"agentSigner"`
-		Authorizer     *BillSignerResponse  `json:"authorizer"`
-		UpdatedBy      *int                 `json:"updatedBy"`
-		DeletedAt      *time.Time           `json:"deletedAt"`
-		DeletedBy      *BillCreatorResponse `json:"deletedBy"`
-		EditedAt       *time.Time           `json:"editedAt"`
-		SlipUploadedAt *time.Time           `json:"slipUploadedAt"`
-		Items          []BillItemDetail     `json:"items"`
+		AgentSigner *BillSignerResponse `json:"agentSigner"`
+		// Fulfillment (admins only — stripped for anyone else). Receipt:
+		// "stock" / "supplier" (+ the supplier) / null = not set. Payment:
+		// SettlesSupplierPeriod = the supplier month ("YYYY-MM") it pays.
+		FulfillmentType       *string              `json:"fulfillmentType"`
+		FulfillmentSupplier   *BillCounterpartyRef `json:"fulfillmentSupplier"`
+		SettlesSupplierPeriod *string              `json:"settlesSupplierPeriod"`
+		Authorizer            *BillSignerResponse  `json:"authorizer"`
+		UpdatedBy             *int                 `json:"updatedBy"`
+		DeletedAt             *time.Time           `json:"deletedAt"`
+		DeletedBy             *BillCreatorResponse `json:"deletedBy"`
+		EditedAt              *time.Time           `json:"editedAt"`
+		SlipUploadedAt        *time.Time           `json:"slipUploadedAt"`
+		Items                 []BillItemDetail     `json:"items"`
 	}
 
 	// BillSlipResponse is one of a bill's slips.
@@ -106,6 +116,12 @@ type (
 		ID         int       `json:"id"`
 		URL        string    `json:"url"`
 		UploadedAt time.Time `json:"uploadedAt"`
+	}
+
+	// BillCounterpartyRef is a customer's id and name.
+	BillCounterpartyRef struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
 	}
 
 	// BillSignerResponse is a name and a ready-to-use signature image URL
@@ -151,22 +167,24 @@ func (BillListItem) Collection(bills []models.Bill) []BillListItem {
 		}
 
 		items = append(items, BillListItem{
-			ID:              bill.ID,
-			Type:            bill.Type,
-			StoreID:         bill.StoreID,
-			StoreName:       storeName,
-			BookNo:          bill.BookNo,
-			ReceiptNo:       bill.ReceiptNo,
-			CustomerName:    bill.CustomerName,
-			CustomerAddress: bill.CustomerAddress,
-			Total:           bill.Total,
-			ItemCount:       len(bill.Items),
-			HasSlip:         bill.Slip != nil,
-			CreatedAt:       bill.CreatedAt.Format("2006-01-02 15:04:05"),
-			PlatformType:    platformResponses.Make(bill.PlatformType),
-			CreatedBy:       makeUserName(bill.Creator),
-			DeletedAt:       deletedAt(bill),
-			DeletedBy:       makeUserName(bill.Deleter),
+			ID:                  bill.ID,
+			Type:                bill.Type,
+			StoreID:             bill.StoreID,
+			StoreName:           storeName,
+			BookNo:              bill.BookNo,
+			ReceiptNo:           bill.ReceiptNo,
+			CustomerName:        bill.CustomerName,
+			CustomerAddress:     bill.CustomerAddress,
+			Total:               bill.Total,
+			ItemCount:           len(bill.Items),
+			HasSlip:             bill.Slip != nil,
+			CreatedAt:           bill.CreatedAt.Format("2006-01-02 15:04:05"),
+			PlatformType:        platformResponses.Make(bill.PlatformType),
+			CreatedBy:           makeUserName(bill.Creator),
+			DeletedAt:           deletedAt(bill),
+			DeletedBy:           makeUserName(bill.Deleter),
+			FulfillmentType:     bill.FulfillmentType,
+			FulfillmentSupplier: makeCounterparty(bill.FulfillmentSupplier),
 		})
 	}
 	return items
@@ -216,34 +234,37 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 	agentSigner, authorizer := makeReceiptSigners(bill.Creator)
 
 	return &BillDetailResponse{
-		ID:              bill.ID,
-		Type:            bill.Type,
-		StoreID:         bill.StoreID,
-		StoreName:       storeName,
-		StoreLogo:       storeLogo,
-		StoreAddress:    storeAddress,
-		StorePhone:      storePhone,
-		CustomerID:      bill.CustomerID,
-		PlatformTypeID:  bill.PlatformTypeID,
-		PlatformType:    platformResponses.Make(bill.PlatformType),
-		BookNo:          bill.BookNo,
-		ReceiptNo:       bill.ReceiptNo,
-		CustomerName:    bill.CustomerName,
-		CustomerAddress: bill.CustomerAddress,
-		CustomerPhone:   bill.CustomerPhone,
-		Discount:        bill.Discount,
-		ShippingFee:     bill.ShippingFee,
-		Total:           bill.Total,
-		SlipURL:         slipURL,
-		Slips:           slips,
-		CreatedAt:       bill.CreatedAt.Format("2006-01-02 15:04:05"),
-		UpdatedAt:       bill.UpdatedAt.Format("2006-01-02 15:04:05"),
-		CreatedBy:       createdBy,
-		AgentSigner:     agentSigner,
-		Authorizer:      authorizer,
-		UpdatedBy:       bill.UpdatedBy,
-		DeletedAt:       deletedAt(bill),
-		DeletedBy:       makeUserName(bill.Deleter),
+		ID:                    bill.ID,
+		Type:                  bill.Type,
+		StoreID:               bill.StoreID,
+		StoreName:             storeName,
+		StoreLogo:             storeLogo,
+		StoreAddress:          storeAddress,
+		StorePhone:            storePhone,
+		CustomerID:            bill.CustomerID,
+		PlatformTypeID:        bill.PlatformTypeID,
+		PlatformType:          platformResponses.Make(bill.PlatformType),
+		BookNo:                bill.BookNo,
+		ReceiptNo:             bill.ReceiptNo,
+		CustomerName:          bill.CustomerName,
+		CustomerAddress:       bill.CustomerAddress,
+		CustomerPhone:         bill.CustomerPhone,
+		Discount:              bill.Discount,
+		ShippingFee:           bill.ShippingFee,
+		Total:                 bill.Total,
+		SlipURL:               slipURL,
+		Slips:                 slips,
+		CreatedAt:             bill.CreatedAt.Format("2006-01-02 15:04:05"),
+		UpdatedAt:             bill.UpdatedAt.Format("2006-01-02 15:04:05"),
+		CreatedBy:             createdBy,
+		AgentSigner:           agentSigner,
+		FulfillmentType:       bill.FulfillmentType,
+		FulfillmentSupplier:   makeCounterparty(bill.FulfillmentSupplier),
+		SettlesSupplierPeriod: bill.SettlesSupplierPeriod,
+		Authorizer:            authorizer,
+		UpdatedBy:             bill.UpdatedBy,
+		DeletedAt:             deletedAt(bill),
+		DeletedBy:             makeUserName(bill.Deleter),
 
 		EditedAt:       bill.EditedAt,
 		SlipUploadedAt: bill.SlipUploadedAt,
@@ -292,4 +313,12 @@ func makeSigner(user *models.User) *BillSignerResponse {
 		Name:      strings.TrimSpace(user.FirstName + " " + user.LastName),
 		Signature: signature,
 	}
+}
+
+// makeCounterparty is a customer's id and name, or nil.
+func makeCounterparty(c *models.Customer) *BillCounterpartyRef {
+	if c == nil {
+		return nil
+	}
+	return &BillCounterpartyRef{ID: c.ID, Name: c.Name}
 }
