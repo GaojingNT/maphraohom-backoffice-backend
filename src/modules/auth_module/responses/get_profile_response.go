@@ -19,6 +19,14 @@ type (
 		// receipt they export. Empty string when unset.
 		Signature string `json:"signature"`
 
+		// Personal details. Avatar is a ready-to-use URL ("" when unset).
+		// NationalID is present only for users who may edit identity
+		// details (admins) — never sent to an agent.
+		Phone      string `json:"phone"`
+		Address    string `json:"address"`
+		Avatar     string `json:"avatar"`
+		NationalID string `json:"nationalId,omitempty"`
+
 		// Relations
 		Role   *GetProfileRoleResponse   `json:"role"`
 		Stores []GetProfileStoreResponse `json:"stores"`
@@ -138,6 +146,16 @@ func (response *GetProfileResponse) Make(user *models.User) *GetProfileResponse 
 		LastName:  user.LastName,
 		Email:     user.Email,
 		Signature: resolveKey(user.Signature),
+		Phone:     user.Phone,
+		Address:   user.Address,
+		Avatar:    resolveKey(user.Avatar),
+		NationalID: func() string {
+			if user.HasPermission(models.PermProfileIdentity) {
+				return user.NationalID
+			}
+			return ""
+		}(),
+
 		// Relations
 		Role:   responseRole,
 		Stores: stores,

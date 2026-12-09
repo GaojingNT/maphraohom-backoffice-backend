@@ -2,6 +2,8 @@ package agent_module
 
 import (
 	"errors"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -42,6 +44,24 @@ func agentWriteError(f *fiber.Ctx, err error) error {
 	}
 }
 
+// phonePattern: digits with the usual separators.
+var phonePattern = regexp.MustCompile(`^[0-9+\-\s()]{0,30}$`)
+
+// identityFieldErrors validates an agent's phone (digits and separators)
+// and national ID: empty (not set) or a valid 13-digit Thai ID (dashes and
+// spaces are ignored).
+func identityFieldErrors(phone string, nationalID string) []exception.ParameterError {
+	var errs []exception.ParameterError
+	if !phonePattern.MatchString(strings.TrimSpace(phone)) {
+		errs = append(errs, exception.ParameterError{FailedField: "phone", Tag: "phone", Value: phone})
+	}
+	id := models.NormalizeNationalID(nationalID)
+	if id != "" && !models.ValidNationalID(id) {
+		errs = append(errs, exception.ParameterError{FailedField: "nationalId", Tag: "thai_national_id", Value: ""})
+	}
+	return errs
+}
+
 // GetAgents lists every agent with their store.
 //
 //	@Summary	List agents
@@ -57,7 +77,7 @@ func (c Controller) GetAgents(f *fiber.Ctx) error {
 	}
 	out := make([]AgentResponse, 0, len(agents))
 	for _, agent := range agents {
-		out = append(out, makeAgentResponse(agent))
+		out = append(out, makeAgentResponse(agent, false))
 	}
 	return f.JSON(out)
 }
@@ -80,7 +100,7 @@ func (c Controller) GetAgent(f *fiber.Ctx) error {
 		}
 		return dbError(f, err)
 	}
-	return f.JSON(makeAgentResponse(agent))
+	return f.JSON(makeAgentResponse(agent, true))
 }
 
 // CreateAgent creates an agent account bound to one store.
@@ -101,11 +121,14 @@ func (c Controller) CreateAgent(f *fiber.Ctx) error {
 	if errs := validator.Validate(*dto); errs != nil {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errs...)
 	}
-	agent, err := c.repo().CreateAgent(*dto)
+	if errs := identityFieldErrors(dto.Phone, dto.NationalID); len(errs) > 0 {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errs...)
+	}
+	agent, err := c.repo().CreateAgent(*dto, access.FromCtx(f).UserID)
 	if err != nil {
 		return agentWriteError(f, err)
 	}
-	return f.Status(fiber.StatusCreated).JSON(makeAgentResponse(agent))
+	return f.Status(fiber.StatusCreated).JSON(makeAgentResponse(agent, true))
 }
 
 // UpdateAgent edits an agent's name, email, store and active flag.
@@ -128,11 +151,14 @@ func (c Controller) UpdateAgent(f *fiber.Ctx) error {
 	if errs := validator.Validate(*dto); errs != nil {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errs...)
 	}
+	if errs := identityFieldErrors(dto.Phone, dto.NationalID); len(errs) > 0 {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errs...)
+	}
 	agent, err := c.repo().UpdateAgent(id, *dto)
 	if err != nil {
 		return agentWriteError(f, err)
 	}
-	return f.JSON(makeAgentResponse(agent))
+	return f.JSON(makeAgentResponse(agent, true))
 }
 
 // ResetAgentPassword sets a new password for an agent.
@@ -165,7 +191,7 @@ func (c Controller) ResetAgentPassword(f *fiber.Ctx) error {
 
 // GetTargets lists every agent's target for a month.
 //
-//	@Summary	List agent targets
+//	@Summary	List agent targets (kg)
 //	@Tags		Agent Module (Version 1)
 //	@Produce	json
 //	@Param		period	query	string	false	"YYYY-MM (default: this month)"
@@ -187,10 +213,10 @@ func (c Controller) GetTargets(f *fiber.Ctx) error {
 	}
 	out := make([]AgentTargetRow, 0, len(agents))
 	for _, agent := range agents {
-		row := AgentTargetRow{AgentID: agent.ID, FirstName: agent.FirstName, LastName: agent.LastName, IsActive: agent.IsActive, Period: period}
+		row := AgentTargetRow{AgentID: agent.ID, FirstName: agent.FirstName, LastName: agent.LastName, Avatar: avatarURL(agent.Avatar), IsActive: agent.IsActive, Period: period}
 		if t, ok := targets[agent.ID]; ok {
 			t := t
-			row.TargetAmount = &t
+			row.TargetKg = &t
 		}
 		out = append(out, row)
 	}
@@ -218,10 +244,10 @@ func (c Controller) SetTarget(f *fiber.Ctx) error {
 	if err := f.BodyParser(dto); err != nil {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, err)
 	}
-	if dto.TargetAmount.IsNegative() {
-		return badParam(f, "targetAmount", "gte=0", dto.TargetAmount.String())
+	if dto.TargetKg.IsNegative() {
+		return badParam(f, "targetKg", "gte=0", dto.TargetKg.String())
 	}
-	if err := c.repo().SetTarget(id, period, dto.TargetAmount.Round(2), access.FromCtx(f).UserID); err != nil {
+	if err := c.repo().SetTarget(id, period, dto.TargetKg.Round(3), access.FromCtx(f).UserID); err != nil {
 		if errors.Is(err, exception.ErrRecordNotFound) {
 			return notFound(f)
 		}
@@ -300,5 +326,5 @@ func (c Controller) GetAgentDashboard(f *fiber.Ctx) error {
 		targets = nil
 	}
 
-	return f.JSON(buildDashboard(period, agents, targets, sales))
+	return f.JSON(buildDashboard(period, agents, targets, sales, avatarURL))
 }

@@ -60,7 +60,9 @@ const (
 	PermUserUpdate = "user:update"
 	PermUserDelete = "user:delete"
 
-	PermProfileUpdate = "profile:update"
+	PermProfileUpdate   = "profile:update"
+	PermProfileIdentity = "profile.identity:update"
+	PermProductManage   = "product:manage"
 )
 
 // AllPermissions is every permission the app checks — the admin role gets
@@ -74,7 +76,7 @@ var AllPermissions = []string{
 	PermDashboardViewAny, PermDashboardViewOwn, PermTargetManage, PermTargetViewOwn,
 	PermStoreManage, PermPlatformManage,
 	PermUserView, PermUserCreate, PermUserUpdate, PermUserDelete,
-	PermProfileUpdate,
+	PermProfileUpdate, PermProfileIdentity, PermProductManage,
 }
 
 // AgentPermissions is what a newly seeded agent role gets.
@@ -115,4 +117,5 @@ var MenuSeeds = []MenuSeed{
 	{KeyName: "settings.store", Parent: "settings", Label: "ร้านค้า", Icon: "store", UrlPath: "/admin/store", SortOrder: 20, Roles: []string{RoleAdmin}},
 	{KeyName: "settings.platform", Parent: "settings", Label: "ช่องทางการขาย", Icon: "share", UrlPath: "/admin/platform", SortOrder: 30, Roles: []string{RoleAdmin}},
 	{KeyName: "settings.agents", Parent: "settings", Label: "จัดการตัวแทน", Icon: "users", UrlPath: "/admin/agents", SortOrder: 40, Roles: []string{RoleAdmin}},
+	{KeyName: "settings.products", Parent: "settings", Label: "จัดการสินค้า", Icon: "package", UrlPath: "/admin/products", SortOrder: 50, Roles: []string{RoleAdmin}},
 }

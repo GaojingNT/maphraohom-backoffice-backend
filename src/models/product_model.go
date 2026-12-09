@@ -3,6 +3,7 @@ package models
 import (
 	"strings"
 
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -43,6 +44,12 @@ type Product struct {
 	// ReportGroup*): only coconut_meat counts toward a target. Snapshotted
 	// onto bill_items.report_group when billed.
 	ReportGroup string `json:"reportGroup" gorm:"column:report_group;size:20;"`
+
+	// LitersPerUnit is how many litres one selling unit holds (a bottle of
+	// coconut water: 1, the 250 ml one: 0.25) — used to total coconut water
+	// in litres. nil for products not measured in litres. Snapshotted onto
+	// bill_items.liters_per_unit when billed.
+	LitersPerUnit *decimal.Decimal `json:"litersPerUnit" gorm:"column:liters_per_unit;type:numeric(8,3);null;"`
 
 	BillScope string `json:"billScope" gorm:"column:bill_scope;size:20;not null;default:all;"`
 

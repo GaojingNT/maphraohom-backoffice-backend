@@ -2,6 +2,7 @@ package responses
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -83,7 +84,15 @@ type (
 		// time) when unknown: createdBy for bills from before it was
 		// recorded, editedAt when never edited via PUT /bills/:id,
 		// slipUploadedAt when there's no slip.
-		CreatedBy      *BillCreatorResponse `json:"createdBy"`
+		CreatedBy *BillCreatorResponse `json:"createdBy"`
+		// AgentSigner / Authorizer are set only on a bill issued by an
+		// agent, for the printed receipt's footer: the agent signs on the
+		// left as the one who received the money, the admin who created that
+		// agent signs on the right as the authorised signatory (null when
+		// that admin isn't known — the footer then leaves the space blank).
+		// On any other bill both are null and the footer is unchanged.
+		AgentSigner    *BillSignerResponse  `json:"agentSigner"`
+		Authorizer     *BillSignerResponse  `json:"authorizer"`
 		UpdatedBy      *int                 `json:"updatedBy"`
 		DeletedAt      *time.Time           `json:"deletedAt"`
 		DeletedBy      *BillCreatorResponse `json:"deletedBy"`
@@ -97,6 +106,14 @@ type (
 		ID         int       `json:"id"`
 		URL        string    `json:"url"`
 		UploadedAt time.Time `json:"uploadedAt"`
+	}
+
+	// BillSignerResponse is a name and a ready-to-use signature image URL
+	// ("" when none) for the receipt footer.
+	BillSignerResponse struct {
+		ID        int    `json:"id"`
+		Name      string `json:"name"`
+		Signature string `json:"signature"`
 	}
 
 	// BillCreatorResponse is who created a bill — name only, deliberately
@@ -196,6 +213,7 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 	}
 
 	createdBy := makeUserName(bill.Creator)
+	agentSigner, authorizer := makeReceiptSigners(bill.Creator)
 
 	return &BillDetailResponse{
 		ID:              bill.ID,
@@ -221,6 +239,8 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		CreatedAt:       bill.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedAt:       bill.UpdatedAt.Format("2006-01-02 15:04:05"),
 		CreatedBy:       createdBy,
+		AgentSigner:     agentSigner,
+		Authorizer:      authorizer,
 		UpdatedBy:       bill.UpdatedBy,
 		DeletedAt:       deletedAt(bill),
 		DeletedBy:       makeUserName(bill.Deleter),
@@ -246,4 +266,30 @@ func deletedAt(bill models.Bill) *time.Time {
 	}
 	t := bill.DeletedAt.Time
 	return &t
+}
+
+// makeReceiptSigners returns the receipt footer's signers for a bill whose
+// issuer is an agent: the agent and the admin who created them. For any
+// other issuer (or none) both are nil.
+func makeReceiptSigners(creator *models.User) (agent *BillSignerResponse, authorizer *BillSignerResponse) {
+	if creator == nil || creator.Role == nil || creator.Role.Name != models.RoleAgent {
+		return nil, nil
+	}
+	agent = makeSigner(creator)
+	if creator.CreatedByUser != nil {
+		authorizer = makeSigner(creator.CreatedByUser)
+	}
+	return agent, authorizer
+}
+
+func makeSigner(user *models.User) *BillSignerResponse {
+	signature := ""
+	if user.Signature != "" {
+		signature = SlipURLBuilder(user.Signature)
+	}
+	return &BillSignerResponse{
+		ID:        user.ID,
+		Name:      strings.TrimSpace(user.FirstName + " " + user.LastName),
+		Signature: signature,
+	}
 }

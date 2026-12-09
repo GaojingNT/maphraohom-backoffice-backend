@@ -23,6 +23,25 @@ type User struct {
 	// signature belongs to the person issuing the document, not the shop).
 	Signature string `json:"signature" gorm:"column:signature;size:255;"`
 
+	// Personal details. Phone and the avatar (a MinIO object key, like
+	// Signature) are self-editable; Address and NationalID are set by an
+	// admin only (permission profile.identity:update). NationalID is
+	// sensitive: json:"-" everywhere, and only responses for users holding
+	// that permission ever include it — never an agent.
+	Phone      string `json:"-" gorm:"column:phone;size:30;"`
+	Address    string `json:"-" gorm:"column:address;type:text;"`
+	NationalID string `json:"-" gorm:"column:national_id;size:13;"`
+	Avatar     string `json:"-" gorm:"column:avatar;size:255;"`
+
+	// CreatedByID is the admin who created this user (set when an agent is
+	// created). On an agent's receipts they are the authorised signatory.
+	//
+	// Deliberately NOT named CreatedBy: Bill.Creator and others declare
+	// foreignKey:CreatedBy, and a User field of that name makes GORM read
+	// them as "has one" (users.created_by -> bills.id) instead of belongs-to.
+	CreatedByID   *int  `json:"-" gorm:"column:created_by;null;"`
+	CreatedByUser *User `json:"-" gorm:"foreignKey:CreatedByID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
+
 	// User has only one role
 	RoleID *int  `json:"roleId,omitempty" gorm:"column:role_id;null;"`
 	Role   *Role `json:"role,omitempty" gorm:"foreignKey:RoleID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`

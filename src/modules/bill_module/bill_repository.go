@@ -36,9 +36,12 @@ type CreateBillItemInput struct {
 	// ReportGroup is the product's report group (snapshotted onto the
 	// item); ignored for a new typed-in product, which is always "other".
 	ReportGroup string
-	Quantity    decimal.Decimal
-	Price       decimal.Decimal
-	Subtotal    decimal.Decimal
+	// LitersPerUnit is the product's litres per unit (nil if none),
+	// snapshotted onto the item.
+	LitersPerUnit *decimal.Decimal
+	Quantity      decimal.Decimal
+	Price         decimal.Decimal
+	Subtotal      decimal.Decimal
 }
 
 // CreateBillInput carries the already-validated, already-priced fields the
@@ -338,19 +341,19 @@ func (r Repository) GetProductsByName(ctx context.Context, names []string) (map[
 // name, and the lookup is repeated under it, so they end up sharing one
 // product instead of creating two. A payment-only product's default unit
 // follows the unit it was last billed in.
-func resolveItemProductID(tx *gorm.DB, item CreateBillItemInput) (int, string, error) {
+func resolveItemProductID(tx *gorm.DB, item CreateBillItemInput) (int, string, *decimal.Decimal, error) {
 	if item.ProductID != 0 {
 		if item.RememberUnit {
 			if err := rememberProductUnit(tx, item.ProductID, item.Unit); err != nil {
-				return 0, "", err
+				return 0, "", nil, err
 			}
 		}
-		return item.ProductID, reportGroupOrOther(item.ReportGroup), nil
+		return item.ProductID, reportGroupOrOther(item.ReportGroup), item.LitersPerUnit, nil
 	}
 
 	key := strings.ToLower(item.NewProductName)
 	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "product:"+key).Error; err != nil {
-		return 0, "", err
+		return 0, "", nil, err
 	}
 
 	var existing models.Product
@@ -359,13 +362,13 @@ func resolveItemProductID(tx *gorm.DB, item CreateBillItemInput) (int, string, e
 		// Created by a concurrent bill since the service looked it up.
 		if existing.Unit != item.Unit {
 			if err := rememberProductUnit(tx, existing.ID, item.Unit); err != nil {
-				return 0, "", err
+				return 0, "", nil, err
 			}
 		}
-		return existing.ID, reportGroupOrOther(existing.ReportGroup), nil
+		return existing.ID, reportGroupOrOther(existing.ReportGroup), existing.LitersPerUnit, nil
 	}
 	if err != gorm.ErrRecordNotFound {
-		return 0, "", err
+		return 0, "", nil, err
 	}
 
 	// Typed-in products only come from payment bills — never counted
@@ -377,9 +380,9 @@ func resolveItemProductID(tx *gorm.DB, item CreateBillItemInput) (int, string, e
 		ReportGroup: models.ReportGroupOther,
 	}
 	if err := tx.Create(&product).Error; err != nil {
-		return 0, "", err
+		return 0, "", nil, err
 	}
-	return product.ID, product.ReportGroup, nil
+	return product.ID, product.ReportGroup, nil, nil
 }
 
 // reportGroupOrOther falls back to "other" for a product that hasn't been
@@ -518,8 +521,23 @@ func preloadBillDetail(db *gorm.DB) *gorm.DB {
 		Preload("Slips", func(db *gorm.DB) *gorm.DB {
 			return db.Order("id")
 		}).
-		Preload("Creator", selectUserName).
+		Preload("Creator", selectCreatorForReceipt).
+		Preload("Creator.Role", func(db *gorm.DB) *gorm.DB { return db.Select("id", "name") }).
+		Preload("Creator.CreatedByUser", selectSignerUser).
 		Preload("Deleter", selectUserName)
+}
+
+// selectCreatorForReceipt loads what the receipt footer needs from the
+// bill's issuer: their name, signature, role (to tell an agent) and who
+// created them (the authorised signatory). Only the response builder
+// decides what leaves the API — the signature never goes into createdBy.
+func selectCreatorForReceipt(db *gorm.DB) *gorm.DB {
+	return db.Unscoped().Select("id", "first_name", "last_name", "signature", "role_id", "created_by")
+}
+
+// selectSignerUser is a signatory's name and signature only.
+func selectSignerUser(db *gorm.DB) *gorm.DB {
+	return db.Unscoped().Select("id", "first_name", "last_name", "signature")
 }
 
 // selectUserName preloads a user's id and name only (no email, password
@@ -667,17 +685,18 @@ func (r Repository) CreateBill(ctx context.Context, input CreateBillInput) (mode
 
 				billItems := make([]models.BillItem, 0, len(input.Items))
 				for _, item := range input.Items {
-					productID, reportGroup, txErr := resolveItemProductID(tx, item)
+					productID, reportGroup, liters, txErr := resolveItemProductID(tx, item)
 					if txErr != nil {
 						return txErr
 					}
 					billItems = append(billItems, models.BillItem{
-						ProductID:   productID,
-						Unit:        item.Unit,
-						Quantity:    item.Quantity,
-						Price:       item.Price,
-						Subtotal:    item.Subtotal,
-						ReportGroup: reportGroup,
+						ProductID:     productID,
+						Unit:          item.Unit,
+						Quantity:      item.Quantity,
+						Price:         item.Price,
+						Subtotal:      item.Subtotal,
+						ReportGroup:   reportGroup,
+						LitersPerUnit: liters,
 					})
 				}
 
@@ -768,18 +787,19 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 
 				billItems := make([]models.BillItem, 0, len(input.Items))
 				for _, item := range input.Items {
-					productID, reportGroup, txErr := resolveItemProductID(tx, item)
+					productID, reportGroup, liters, txErr := resolveItemProductID(tx, item)
 					if txErr != nil {
 						return txErr
 					}
 					billItems = append(billItems, models.BillItem{
-						BillID:      bill.ID,
-						ProductID:   productID,
-						Unit:        item.Unit,
-						Quantity:    item.Quantity,
-						Price:       item.Price,
-						Subtotal:    item.Subtotal,
-						ReportGroup: reportGroup,
+						BillID:        bill.ID,
+						ProductID:     productID,
+						Unit:          item.Unit,
+						Quantity:      item.Quantity,
+						Price:         item.Price,
+						Subtotal:      item.Subtotal,
+						ReportGroup:   reportGroup,
+						LitersPerUnit: liters,
 					})
 				}
 

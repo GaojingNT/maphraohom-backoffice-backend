@@ -129,9 +129,10 @@ func (s Service) resolveAndPriceItems(ctx context.Context, billType string, item
 		}
 		unit := itemUnit(billType, item, &product)
 		priced = append(priced, CreateBillItemInput{
-			ProductID:   item.ProductID,
-			Unit:        unit,
-			ReportGroup: product.ReportGroup,
+			ProductID:     item.ProductID,
+			Unit:          unit,
+			ReportGroup:   product.ReportGroup,
+			LitersPerUnit: product.LitersPerUnit,
 			// A payment-only product defaults to the unit it was last
 			// billed in; catalog products keep theirs (receipt bills use it).
 			RememberUnit: product.BillScope == models.ProductScopePayment && unit != product.Unit,
