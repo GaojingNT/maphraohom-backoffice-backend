@@ -92,6 +92,12 @@ func TestBuildApprovalMail(t *testing.T) {
 		t.Error("missing item")
 	}
 
+	if !strings.Contains(m.Text, "https://app.example.test/bills/42") || !strings.Contains(m.Text, "เนื้อพับ") || strings.Contains(m.Text, "<tr>") {
+		t.Errorf("text part = %q", m.Text)
+	}
+	if n := buildApprovalMail(bill, false, ""); strings.Contains(n.HTML, "href=") || strings.Contains(n.Text, "/bills/") {
+		t.Errorf("no frontend URL must mean no link: %s", n.HTML)
+	}
 	r := buildApprovalMail(bill, true, "https://app.example.test")
 	if !strings.Contains(r.Subject, "แก้ไขบิลที่ถูกส่งกลับ") {
 		t.Errorf("resubmitted subject = %q", r.Subject)
