@@ -158,7 +158,8 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	case models.FulfillmentStock, models.FulfillmentSupplier:
 		tx = tx.Where("fulfillment_type = ?", fulfillmentAttribute)
 	case FulfillmentFilterNone:
-		tx = tx.Where("fulfillment_type IS NULL")
+		// Only receipt bills have a channel; payment bills never do.
+		tx = tx.Where("fulfillment_type IS NULL AND type = ?", models.BillTypeReceipt)
 	}
 	if typeAttribute != "" {
 		tx = tx.Where("type = ?", typeAttribute)
