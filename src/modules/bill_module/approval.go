@@ -179,6 +179,22 @@ func (r Repository) ApproverRecipients(ctx context.Context) ([]approverRecipient
 	return rows, err
 }
 
+// CreatorRecipient is the user who issued the bill, when still active and
+// with an email; nil otherwise.
+func (r Repository) CreatorRecipient(ctx context.Context, billID int) (*approverRecipient, error) {
+	rows := make([]approverRecipient, 0, 1)
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT u.email, u.first_name
+		FROM tbl_bills b
+		JOIN tbl_users u ON u.id = b.created_by
+		WHERE b.id = ? AND u.is_active AND u.deleted_at IS NULL AND u.email <> ''
+	`, billID).Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
 // DecideBill validates and applies an admin's decision on a bill
 // (bill:approve — checked by the route). Approving a receipt bill needs its
 // fulfillment channel, same rules as creating one. Field errors are for a
@@ -214,6 +230,9 @@ func (s Service) DecideBill(ctx context.Context, id int, decision string, dto *d
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if decision == DecisionReturn {
+		s.notifyCreatorReturned(bill.ID, note)
 	}
 	return new(responses.BillDetailResponse).Make(bill), nil, nil
 }
