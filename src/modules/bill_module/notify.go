@@ -17,6 +17,9 @@ import (
 type approvalMail struct {
 	Subject string
 	HTML    string
+	// Text is the plain-text alternative of HTML. Mail clients show either;
+	// a message with only HTML is more likely to be filed as spam.
+	Text string
 }
 
 // buildApprovalMail renders the notification for a bill waiting for
@@ -36,28 +39,40 @@ func buildApprovalMail(bill models.Bill, resubmitted bool, frontendURL string) a
 	total := bill.Total.StringFixed(2)
 	subject := fmt.Sprintf("[มะพร้าวหอม] บิลรออนุมัติ: %s %s ฿%s", agent, verb, total)
 
-	var items strings.Builder
+	var items, textItems strings.Builder
 	for _, item := range bill.Items {
 		name := fmt.Sprintf("สินค้า #%d", item.ProductID)
 		if item.Product != nil {
 			name = item.Product.Name
 		}
+		fmt.Fprintf(&textItems, "- %s %s %s ฿%s\n", name, item.Quantity.String(), item.Unit, item.Subtotal.StringFixed(2))
 		fmt.Fprintf(&items, "<tr><td style=\"padding:4px 8px\">%s</td><td style=\"padding:4px 8px;text-align:right\">%s %s</td><td style=\"padding:4px 8px;text-align:right\">฿%s</td></tr>",
 			html.EscapeString(name), item.Quantity.String(), html.EscapeString(item.Unit), item.Subtotal.StringFixed(2))
 	}
 
-	link := strings.TrimRight(frontendURL, "/") + fmt.Sprintf("/bills/%d", bill.ID)
-	body := fmt.Sprintf(`<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">
+	// Without the frontend's address a link would be a bare path — broken,
+	// and a strong spam signal — so leave it out.
+	var linkHTML, linkText string
+	if base := strings.TrimRight(strings.TrimSpace(frontendURL), "/"); base != "" {
+		link := base + fmt.Sprintf("/bills/%d", bill.ID)
+		linkHTML = fmt.Sprintf(`<p><a href="%s">เปิดบิลเพื่ออนุมัติ</a></p>`, html.EscapeString(link))
+		linkText = "\nเปิดบิลเพื่ออนุมัติ: " + link + "\n"
+	}
+	body := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><title>%s</title></head>
+<body><div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">
 <p><b>%s</b> %s รอการอนุมัติ</p>
 <p>ลูกค้า: %s<br>ที่อยู่: %s<br>ยอดสุทธิ: <b>฿%s</b></p>
 <table style="border-collapse:collapse;border:1px solid #ddd">%s</table>
-<p><a href="%s">เปิดบิลเพื่ออนุมัติ</a></p>
-</div>`,
+%s</div></body></html>`,
+		html.EscapeString(subject),
 		html.EscapeString(agent), verb,
 		html.EscapeString(bill.CustomerName), html.EscapeString(bill.CustomerAddress), total,
-		items.String(), html.EscapeString(link))
+		items.String(), linkHTML)
+	text := fmt.Sprintf("%s %s รอการอนุมัติ\n\nลูกค้า: %s\nที่อยู่: %s\nยอดสุทธิ: ฿%s\n\n%s%s",
+		agent, verb, bill.CustomerName, bill.CustomerAddress, total, textItems.String(), linkText)
 
-	return approvalMail{Subject: subject, HTML: body}
+	return approvalMail{Subject: subject, HTML: body, Text: text}
 }
 
 // notifyApprovers emails every approver about a bill waiting for approval,
@@ -96,7 +111,8 @@ func (s Service) notifyApprovers(billID int, resubmitted bool) {
 			m.SetHeader("From", m.FormatAddress(mailCfg.SmtpUsername, "มะพร้าวหอม Backoffice"))
 			m.SetHeader("To", rcpt.Email)
 			m.SetHeader("Subject", msg.Subject)
-			m.SetBody("text/html", msg.HTML)
+			m.SetBody("text/plain", msg.Text)
+			m.AddAlternative("text/html", msg.HTML)
 
 			var sendErr error
 			for attempt := 1; attempt <= 3; attempt++ {
