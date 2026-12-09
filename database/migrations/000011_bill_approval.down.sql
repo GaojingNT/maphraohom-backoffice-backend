@@ -1,0 +1,2 @@
+-- No-op: dropping these would lose the approval history and the status of
+-- bills still waiting. Drop by hand only after backing up.

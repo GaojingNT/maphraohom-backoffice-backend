@@ -38,6 +38,11 @@ type (
 		// "stock", "supplier" with FulfillmentSupplier, or null when not set.
 		FulfillmentType     *string              `json:"fulfillmentType"`
 		FulfillmentSupplier *BillCounterpartyRef `json:"fulfillmentSupplier"`
+		// ApprovalStatus: pending / returned / rejected / approved;
+		// ApprovalNote is the reason given with the latest return/reject.
+		// bookNo/receiptNo are 0 until approved.
+		ApprovalStatus string `json:"approvalStatus"`
+		ApprovalNote   string `json:"approvalNote"`
 	}
 
 	// BillItemDetail is one line item within BillDetailResponse.
@@ -109,6 +114,23 @@ type (
 		EditedAt              *time.Time           `json:"editedAt"`
 		SlipUploadedAt        *time.Time           `json:"slipUploadedAt"`
 		Items                 []BillItemDetail     `json:"items"`
+		// Approval — see BillListItem. ApprovedBy/ApprovedAt are null until
+		// approved; ApprovalHistory is every step, oldest first (empty for
+		// bills that never needed approval).
+		ApprovalStatus  string                      `json:"approvalStatus"`
+		ApprovalNote    string                      `json:"approvalNote"`
+		ApprovedAt      *time.Time                  `json:"approvedAt"`
+		ApprovedBy      *BillCreatorResponse        `json:"approvedBy"`
+		ApprovalHistory []BillApprovalEventResponse `json:"approvalHistory"`
+	}
+
+	// BillApprovalEventResponse is one step of a bill's approval history:
+	// submitted / resubmitted / approved / returned / rejected.
+	BillApprovalEventResponse struct {
+		Action    string               `json:"action"`
+		Note      string               `json:"note"`
+		Actor     *BillCreatorResponse `json:"actor"`
+		CreatedAt time.Time            `json:"createdAt"`
 	}
 
 	// BillSlipResponse is one of a bill's slips.
@@ -185,6 +207,8 @@ func (BillListItem) Collection(bills []models.Bill) []BillListItem {
 			DeletedBy:           makeUserName(bill.Deleter),
 			FulfillmentType:     bill.FulfillmentType,
 			FulfillmentSupplier: makeCounterparty(bill.FulfillmentSupplier),
+			ApprovalStatus:      bill.ApprovalStatus,
+			ApprovalNote:        bill.ApprovalNote,
 		})
 	}
 	return items
@@ -233,6 +257,16 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 	createdBy := makeUserName(bill.Creator)
 	agentSigner, authorizer := makeReceiptSigners(bill.Creator)
 
+	history := make([]BillApprovalEventResponse, 0, len(bill.ApprovalEvents))
+	for _, e := range bill.ApprovalEvents {
+		history = append(history, BillApprovalEventResponse{
+			Action:    e.Action,
+			Note:      e.Note,
+			Actor:     makeUserName(e.Actor),
+			CreatedAt: e.CreatedAt,
+		})
+	}
+
 	return &BillDetailResponse{
 		ID:                    bill.ID,
 		Type:                  bill.Type,
@@ -269,6 +303,12 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		EditedAt:       bill.EditedAt,
 		SlipUploadedAt: bill.SlipUploadedAt,
 		Items:          items,
+
+		ApprovalStatus:  bill.ApprovalStatus,
+		ApprovalNote:    bill.ApprovalNote,
+		ApprovedAt:      bill.ApprovedAt,
+		ApprovedBy:      makeUserName(bill.Approver),
+		ApprovalHistory: history,
 	}
 }
 

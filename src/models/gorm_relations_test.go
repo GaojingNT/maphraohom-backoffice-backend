@@ -58,6 +58,9 @@ func TestOtherBelongsToRelations(t *testing.T) {
 		{&StockMovement{}, "Creator", "created_by"},
 		{&StockMovement{}, "Product", "product_id"},
 		{&AgentTarget{}, "User", "user_id"},
+		{&Bill{}, "Approver", "approved_by"},
+		{&BillApprovalEvent{}, "Actor", "actor_id"},
+		{&BillApprovalEvent{}, "Bill", "bill_id"},
 	}
 	for _, c := range cases {
 		s, err := schema.Parse(c.model, &sync.Map{}, schema.NamingStrategy{TablePrefix: "tbl_"})
@@ -71,5 +74,16 @@ func TestOtherBelongsToRelations(t *testing.T) {
 		if rel.Type != schema.BelongsTo || rel.References[0].ForeignKey.DBName != c.fk {
 			t.Errorf("%s.%s = %s on %s, want belongs_to on %s", s.Name, c.name, rel.Type, rel.References[0].ForeignKey.DBName, c.fk)
 		}
+	}
+}
+
+func TestBillApprovalEventsIsHasMany(t *testing.T) {
+	s, err := schema.Parse(&Bill{}, &sync.Map{}, schema.NamingStrategy{TablePrefix: "tbl_"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := s.Relationships.Relations["ApprovalEvents"]
+	if rel == nil || rel.Type != schema.HasMany || rel.References[0].ForeignKey.DBName != "bill_id" {
+		t.Fatalf("Bill.ApprovalEvents = %+v, want has_many on bill_id", rel)
 	}
 }

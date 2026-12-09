@@ -248,7 +248,7 @@ func (r Repository) GetLastPrices(ctx context.Context, storeID int, billType str
 				Table("tbl_bill_items AS bi").
 				Select("DISTINCT ON (bi.product_id) bi.product_id AS product_id, bi.price AS price").
 				Joins("JOIN tbl_bills b ON b.id = bi.bill_id").
-				Where("b.store_id = ? AND b.type = ? AND b.deleted_at IS NULL", storeID, billType).
+				Where("b.store_id = ? AND b.type = ? AND b.deleted_at IS NULL AND b.approval_status = ?", storeID, billType, models.BillApprovalApproved).
 				Order("bi.product_id, b.created_at DESC").
 				Scan(&rows).Error; err != nil {
 				utils.Throw(err)

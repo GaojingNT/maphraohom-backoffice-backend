@@ -14,11 +14,12 @@ type Repository struct {
 }
 
 // stockSalesWhere selects the bill items that take coconut meat out of the
-// warehouse: kilograms of coconut-meat items on live receipt bills whose
-// channel is "stock". The dot of กก. is ignored (one product was saved as
+// warehouse: kilograms of coconut-meat items on live, approved receipt
+// bills whose channel is "stock". The dot of กก. is ignored (one product was saved as
 // "กก"). Reads the report group snapshotted on the item.
 const stockSalesWhere = `
 	b.deleted_at IS NULL
+	AND b.approval_status = 'approved'
 	AND b.type = 'receipt'
 	AND b.fulfillment_type = 'stock'
 	AND bi.report_group = 'coconut_meat'
@@ -168,7 +169,8 @@ type statementBill struct {
 }
 
 // StatementItems totals, per product and unit, the receipt bills a
-// supplier shipped in [from, to) (live bills, channel = that supplier).
+// supplier shipped in [from, to) (live, approved bills, channel = that
+// supplier).
 func (r Repository) StatementItems(supplierID int, from time.Time, to time.Time) ([]statementItem, error) {
 	rows := make([]statementItem, 0)
 	err := r.db.Raw(`
@@ -176,7 +178,7 @@ func (r Repository) StatementItems(supplierID int, from time.Time, to time.Time)
 		FROM tbl_bills b
 		JOIN tbl_bill_items bi ON bi.bill_id = b.id
 		JOIN tbl_products p ON p.id = bi.product_id
-		WHERE b.deleted_at IS NULL AND b.type = 'receipt'
+		WHERE b.deleted_at IS NULL AND b.approval_status = 'approved' AND b.type = 'receipt'
 			AND b.fulfillment_type = 'supplier' AND b.fulfillment_supplier_id = ?
 			AND b.created_at >= ? AND b.created_at < ?
 		GROUP BY bi.product_id, p.name, bi.unit
@@ -190,7 +192,7 @@ func (r Repository) StatementBills(supplierID int, from time.Time, to time.Time)
 	err := r.db.Raw(`
 		SELECT id, book_no, receipt_no, created_at, customer_name, total
 		FROM tbl_bills
-		WHERE deleted_at IS NULL AND type = 'receipt'
+		WHERE deleted_at IS NULL AND approval_status = 'approved' AND type = 'receipt'
 			AND fulfillment_type = 'supplier' AND fulfillment_supplier_id = ?
 			AND created_at >= ? AND created_at < ?
 		ORDER BY created_at, id`, supplierID, from, to).Scan(&rows).Error
@@ -204,7 +206,7 @@ func (r Repository) StatementPayments(supplierID int, period string) ([]statemen
 	err := r.db.Raw(`
 		SELECT id, book_no, receipt_no, created_at, customer_name, total
 		FROM tbl_bills
-		WHERE deleted_at IS NULL AND type = 'payment'
+		WHERE deleted_at IS NULL AND approval_status = 'approved' AND type = 'payment'
 			AND customer_id = ? AND settles_supplier_period = ?
 		ORDER BY created_at, id`, supplierID, period).Scan(&rows).Error
 	return rows, err

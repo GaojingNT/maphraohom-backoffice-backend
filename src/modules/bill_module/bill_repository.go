@@ -74,6 +74,10 @@ type CreateBillInput struct {
 	// CustomerOwner limits which existing customers the bill may link to
 	// (nil = any); new customers are created with CreatedBy as owner.
 	CustomerOwner *int
+	// Approved: issued by someone allowed to approve bills — it takes its
+	// book/receipt number now. Otherwise it waits (pending, 0/0) and gets
+	// a "submitted" history entry.
+	Approved bool
 }
 
 // UpdateBillInput carries the already-validated fields for replacing a
@@ -102,6 +106,10 @@ type UpdateBillInput struct {
 	UpdatedBy *int
 	// CustomerOwner — see CreateBillInput.
 	CustomerOwner *int
+	// AgentEdit: the editor may not approve bills, so the bill must still
+	// be pending or returned (else ErrBillLocked); a returned bill goes
+	// back to pending with a "resubmitted" history entry.
+	AgentEdit bool
 }
 
 // billListFilters narrows GetBillPaginate beyond the generic search/period
@@ -132,6 +140,7 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	createdByAttribute, _ := pagination.GetIntAttribute("created_by")
 	deletedAttribute, _ := pagination.GetStringAttribute("deleted")
 	fulfillmentAttribute, _ := pagination.GetStringAttribute("fulfillment")
+	approvalAttribute, _ := pagination.GetStringAttribute("approval_status")
 
 	// Set tracing attributes
 	r.tracer.SetAttributes(childSpan, attribute.String("search", searchAttribute))
@@ -160,6 +169,11 @@ func (r Repository) GetBillPaginate(ctx context.Context, pagination *paginator.P
 	case FulfillmentFilterNone:
 		// Only receipt bills have a channel; payment bills never do.
 		tx = tx.Where("fulfillment_type IS NULL AND type = ?", models.BillTypeReceipt)
+	}
+	// approval_status: pending | returned | rejected | approved (validated
+	// by the controller).
+	if approvalAttribute != "" {
+		tx = tx.Where("approval_status = ?", approvalAttribute)
 	}
 	if typeAttribute != "" {
 		tx = tx.Where("type = ?", typeAttribute)
@@ -528,6 +542,14 @@ func nextBillNumbers(tx *gorm.DB, storeID int, billType string) (bookNo int, rec
 	return bookNo, receiptNo, nil
 }
 
+// numberYear is the calendar year nextBillNumbers numbers in — the same
+// now() (fixed for the whole transaction) its yearly reset compares with.
+func numberYear(tx *gorm.DB) (int, error) {
+	var year int
+	err := tx.Raw(`SELECT EXTRACT(YEAR FROM now())::int`).Row().Scan(&year)
+	return year, err
+}
+
 // preloadBillDetail loads everything responses.BillDetailResponse.Make
 // reads: the store, each item's product, the slips (in attach order), and
 // the creator's name — only id/first_name/last_name, so email, password
@@ -544,7 +566,10 @@ func preloadBillDetail(db *gorm.DB) *gorm.DB {
 		Preload("Creator", selectCreatorForReceipt).
 		Preload("Creator.Role", func(db *gorm.DB) *gorm.DB { return db.Select("id", "name") }).
 		Preload("Creator.CreatedByUser", selectSignerUser).
-		Preload("Deleter", selectUserName)
+		Preload("Deleter", selectUserName).
+		Preload("Approver", selectUserName).
+		Preload("ApprovalEvents", func(db *gorm.DB) *gorm.DB { return db.Order("id") }).
+		Preload("ApprovalEvents.Actor", selectUserName)
 }
 
 // selectCreatorForReceipt loads what the receipt footer needs from the
@@ -621,6 +646,13 @@ func newBill(input CreateBillInput, bookNo int, receiptNo int, customerID int) m
 		SettlesSupplierPeriod: input.SettlesSupplierPeriod,
 		Slip:                  nil,
 		CreatedBy:             input.CreatedBy,
+		ApprovalStatus:        models.BillApprovalPending,
+	}
+	if input.Approved {
+		now := time.Now()
+		bill.ApprovalStatus = models.BillApprovalApproved
+		bill.ApprovedAt = &now
+		bill.ApprovedBy = input.CreatedBy
 	}
 	// A caller-supplied CreatedAt back-/post-dates the bill — GORM only
 	// auto-fills CreatedAt when it's still the zero value, so setting it
@@ -705,9 +737,19 @@ func (r Repository) CreateBill(ctx context.Context, input CreateBillInput) (mode
 	utils.Block{
 		Try: func() {
 			if err = r.db.Transaction(func(tx *gorm.DB) error {
-				bookNo, receiptNo, txErr := nextBillNumbers(tx, input.StoreID, input.Type)
-				if txErr != nil {
-					return txErr
+				// A bill waiting for approval takes no number yet (0/0).
+				bookNo, receiptNo := 0, 0
+				var year *int
+				if input.Approved {
+					var txErr error
+					if bookNo, receiptNo, txErr = nextBillNumbers(tx, input.StoreID, input.Type); txErr != nil {
+						return txErr
+					}
+					y, txErr := numberYear(tx)
+					if txErr != nil {
+						return txErr
+					}
+					year = &y
 				}
 
 				customerID, txErr := r.resolveCustomerID(tx, input.CustomerID, input.CustomerName, input.CustomerAddress, input.CustomerPhone, input.CustomerOwner, input.CreatedBy)
@@ -733,9 +775,15 @@ func (r Repository) CreateBill(ctx context.Context, input CreateBillInput) (mode
 				}
 
 				bill = newBill(input, bookNo, receiptNo, customerID)
+				bill.NumberYear = year
 
 				if txErr := tx.Create(&bill).Error; txErr != nil {
 					return txErr
+				}
+				if !input.Approved {
+					if txErr := addApprovalEvent(tx, bill.ID, models.BillEventSubmitted, "", input.CreatedBy); txErr != nil {
+						return txErr
+					}
 				}
 
 				for i := range billItems {
@@ -811,6 +859,13 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 				if bill.StoreID != input.StoreID || bill.Type != input.Type {
 					return exception.ErrBillFieldImmutable
 				}
+				resubmitted := false
+				if input.AgentEdit {
+					if !models.BillApprovalAgentEditable(bill.ApprovalStatus) {
+						return exception.ErrBillLocked
+					}
+					resubmitted = bill.ApprovalStatus == models.BillApprovalReturned
+				}
 
 				customerID, txErr := r.resolveCustomerID(tx, input.CustomerID, input.CustomerName, input.CustomerAddress, input.CustomerPhone, input.CustomerOwner, input.UpdatedBy)
 				if txErr != nil {
@@ -844,11 +899,18 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 				}
 
 				applyBillUpdate(&bill, input, customerID, time.Now())
+				if resubmitted {
+					bill.ApprovalStatus = models.BillApprovalPending
+					bill.ApprovalNote = ""
+					if txErr := addApprovalEvent(tx, bill.ID, models.BillEventResubmitted, "", input.UpdatedBy); txErr != nil {
+						return txErr
+					}
+				}
 
 				// The slip columns are owned by the slip endpoints — omit
 				// them so a concurrent slip change isn't overwritten with
 				// the values loaded above.
-				if txErr := tx.Omit("slip", "slip_uploaded_at", "Slips", "PlatformType", "Creator", "Deleter", "FulfillmentSupplier").Save(&bill).Error; txErr != nil {
+				if txErr := tx.Omit("slip", "slip_uploaded_at", "Slips", "PlatformType", "Creator", "Deleter", "FulfillmentSupplier", "Approver", "ApprovalEvents").Save(&bill).Error; txErr != nil {
 					return txErr
 				}
 
@@ -865,6 +927,8 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 				err = exception.ErrRecordNotFound
 			case exception.ErrBillFieldImmutable:
 				err = exception.ErrBillFieldImmutable
+			case exception.ErrBillLocked:
+				err = exception.ErrBillLocked
 			default:
 				err = e.(error)
 				// Logging
@@ -1024,7 +1088,7 @@ func (r Repository) syncCustomerAddressPhone(tx *gorm.DB, customerID int, addres
 // DeleteBill cancels (soft-deletes) a bill within owner's scope (nil = any
 // bill), recording who did it. The row — and its book/receipt number —
 // stays. A bill outside the scope is ErrRecordNotFound.
-func (r Repository) DeleteBill(ctx context.Context, id int, owner *int, deletedBy *int) error {
+func (r Repository) DeleteBill(ctx context.Context, id int, owner *int, deletedBy *int, agentEdit bool) error {
 	var (
 		_, childSpan = r.tracer.TraceStart(ctx, "DeleteBillRepository", trace.WithAttributes(attribute.String("repository", "DeleteBill"), attribute.Int64("id", int64(id))))
 		err          error
@@ -1034,8 +1098,13 @@ func (r Repository) DeleteBill(ctx context.Context, id int, owner *int, deletedB
 		Try: func() {
 			if err = r.db.Transaction(func(tx *gorm.DB) error {
 				var bill models.Bill
-				if txErr := scopeBills(tx, owner, false).Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&bill, id).Error; txErr != nil {
+				if txErr := scopeBills(tx, owner, false).Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "approval_status").First(&bill, id).Error; txErr != nil {
 					return txErr
+				}
+				// Without bill:approve a bill can only be cancelled before
+				// an admin's decision (or after it was sent back).
+				if agentEdit && !models.BillApprovalAgentEditable(bill.ApprovalStatus) {
+					return exception.ErrBillLocked
 				}
 				if txErr := tx.Model(&models.Bill{}).Where("id = ?", id).Update("deleted_by", deletedBy).Error; txErr != nil {
 					return txErr
@@ -1049,6 +1118,8 @@ func (r Repository) DeleteBill(ctx context.Context, id int, owner *int, deletedB
 		Catch: func(e utils.Exception) {
 			if err == gorm.ErrRecordNotFound {
 				err = exception.ErrRecordNotFound
+			} else if err == exception.ErrBillLocked {
+				// returned as is
 			} else {
 				err = e.(error)
 				// Logging

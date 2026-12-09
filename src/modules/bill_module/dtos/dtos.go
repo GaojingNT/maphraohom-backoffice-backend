@@ -85,3 +85,12 @@ type Fulfillment struct {
 	FulfillmentSupplierID *int    `json:"fulfillmentSupplierId,omitempty"`
 	SettlesSupplierPeriod *string `json:"settlesSupplierPeriod,omitempty"`
 }
+
+// DecideBill is the JSON body of POST /bills/:id/{approve,return,reject}.
+// Note is the reason — required to return or reject, optional to approve.
+// Approving a receipt bill also needs its fulfillment channel
+// (fulfillmentType, + fulfillmentSupplierId for "supplier").
+type DecideBill struct {
+	Note string `json:"note"`
+	Fulfillment
+}
