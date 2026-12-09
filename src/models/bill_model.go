@@ -64,8 +64,27 @@ type Bill struct {
 	// Line items — one bill can carry several products.
 	Items []BillItem `json:"items,omitempty" gorm:"foreignKey:BillID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
 
+	// 0/0 while the bill waits for approval (see ApprovalStatus) — numbers
+	// are only taken when it's approved, so pending or rejected bills leave
+	// no gaps.
 	BookNo    int `json:"bookNo" gorm:"column:book_no;not null;"`
 	ReceiptNo int `json:"receiptNo" gorm:"column:receipt_no;not null;"`
+	// NumberYear is the calendar year the number was taken in (numbering
+	// restarts at book 1 / receipt 1 every year, so a number is unique per
+	// store, type and year — see BillNumberIndexSQL). nil until numbered.
+	NumberYear *int `json:"-" gorm:"column:number_year;null;"`
+
+	// ApprovalStatus: pending / returned / rejected / approved (see
+	// models.BillApproval*). Every bill from before this existed is
+	// approved (the column default). ApprovalNote is the reason given with
+	// the latest return/reject; the full history is in
+	// tbl_bill_approval_events.
+	ApprovalStatus string              `json:"approvalStatus" gorm:"column:approval_status;size:20;not null;default:approved;index;"`
+	ApprovalNote   string              `json:"approvalNote" gorm:"column:approval_note;size:500;not null;default:'';"`
+	ApprovedAt     *time.Time          `json:"approvedAt" gorm:"column:approved_at;null;"`
+	ApprovedBy     *int                `json:"approvedBy" gorm:"column:approved_by;null;"`
+	Approver       *User               `json:"-" gorm:"foreignKey:ApprovedBy;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
+	ApprovalEvents []BillApprovalEvent `json:"-" gorm:"foreignKey:BillID;references:ID;"`
 
 	// Snapshots taken at the time the bill was issued — intentionally not
 	// kept in sync with Customer, since old bills must keep the values

@@ -1,0 +1,99 @@
+package bill_module
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/shopspring/decimal"
+	"maphraohom.app/maphraohom-backoffice/src/models"
+)
+
+func TestDecisionAllowedFrom(t *testing.T) {
+	cases := []struct {
+		decision, status string
+		want             bool
+	}{
+		{DecisionApprove, models.BillApprovalPending, true},
+		{DecisionApprove, models.BillApprovalReturned, true},
+		{DecisionApprove, models.BillApprovalApproved, false},
+		{DecisionApprove, models.BillApprovalRejected, false},
+		{DecisionReturn, models.BillApprovalPending, true},
+		{DecisionReturn, models.BillApprovalReturned, false},
+		{DecisionReturn, models.BillApprovalApproved, false},
+		{DecisionReject, models.BillApprovalPending, true},
+		{DecisionReject, models.BillApprovalReturned, true},
+		{DecisionReject, models.BillApprovalRejected, false},
+		{"bogus", models.BillApprovalPending, false},
+	}
+	for _, c := range cases {
+		if got := decisionAllowedFrom(c.decision, c.status); got != c.want {
+			t.Errorf("decisionAllowedFrom(%s, %s) = %v, want %v", c.decision, c.status, got, c.want)
+		}
+	}
+}
+
+func TestValidateDecisionNote(t *testing.T) {
+	if _, errs := validateDecisionNote(DecisionApprove, "  "); len(errs) != 0 {
+		t.Errorf("approve without note: %v", errs)
+	}
+	for _, d := range []string{DecisionReturn, DecisionReject} {
+		if _, errs := validateDecisionNote(d, "   "); len(errs) != 1 || errs[0].Tag != "required" {
+			t.Errorf("%s without note: %v", d, errs)
+		}
+	}
+	if note, errs := validateDecisionNote(DecisionReturn, "  ราคาผิด  "); len(errs) != 0 || note != "ราคาผิด" {
+		t.Errorf("trimmed note = %q, %v", note, errs)
+	}
+	if _, errs := validateDecisionNote(DecisionReject, strings.Repeat("ก", 501)); len(errs) != 1 || errs[0].Tag != "max=500" {
+		t.Errorf("501 runes: %v", errs)
+	}
+	if _, errs := validateDecisionNote(DecisionReject, strings.Repeat("ก", 500)); len(errs) != 0 {
+		t.Errorf("500 runes: %v", errs)
+	}
+}
+
+func TestBillApprovalAgentEditable(t *testing.T) {
+	for status, want := range map[string]bool{
+		models.BillApprovalPending:  true,
+		models.BillApprovalReturned: true,
+		models.BillApprovalApproved: false,
+		models.BillApprovalRejected: false,
+	} {
+		if got := models.BillApprovalAgentEditable(status); got != want {
+			t.Errorf("%s: %v, want %v", status, got, want)
+		}
+	}
+}
+
+func TestBuildApprovalMail(t *testing.T) {
+	bill := models.Bill{
+		CustomerName:    "<script>x</script>",
+		CustomerAddress: "อัมพวา",
+		Total:           decimal.RequireFromString("1260"),
+		Creator:         &models.User{FirstName: "สมชาย", LastName: "ใจดี"},
+		Items: []models.BillItem{{
+			ProductID: 3, Product: &models.Product{Name: "เนื้อพับ"}, Unit: "กก.",
+			Quantity: decimal.RequireFromString("7.5"), Subtotal: decimal.RequireFromString("900"),
+		}},
+	}
+	bill.ID = 42
+
+	m := buildApprovalMail(bill, false, "https://app.example.test/")
+	if !strings.Contains(m.Subject, "สมชาย ใจดี") || !strings.Contains(m.Subject, "฿1260.00") || !strings.Contains(m.Subject, "บิลใหม่") {
+		t.Errorf("subject = %q", m.Subject)
+	}
+	if strings.Contains(m.HTML, "<script>") || !strings.Contains(m.HTML, "&lt;script&gt;") {
+		t.Error("customer name not escaped")
+	}
+	if !strings.Contains(m.HTML, `href="https://app.example.test/bills/42"`) {
+		t.Errorf("missing link: %s", m.HTML)
+	}
+	if !strings.Contains(m.HTML, "เนื้อพับ") || !strings.Contains(m.HTML, "7.5 กก.") {
+		t.Error("missing item")
+	}
+
+	r := buildApprovalMail(bill, true, "https://app.example.test")
+	if !strings.Contains(r.Subject, "แก้ไขบิลที่ถูกส่งกลับ") {
+		t.Errorf("resubmitted subject = %q", r.Subject)
+	}
+}

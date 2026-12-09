@@ -236,7 +236,7 @@ type salesRow struct {
 	BillCount   int
 }
 
-// SalesFor totals each agent's live receipt bills created in [from, to) by
+// SalesFor totals each agent's live, approved receipt bills created in [from, to) by
 // report group. agentIDs limits it to those users. Uses the report group
 // and litres snapshotted onto bill_items when billed, so reclassifying a
 // product or changing a bottle size never changes past months.
@@ -262,6 +262,7 @@ func (r Repository) SalesFor(from time.Time, to time.Time, agentIDs []int) (map[
 		FROM tbl_bills b
 		JOIN tbl_bill_items bi ON bi.bill_id = b.id
 		WHERE b.deleted_at IS NULL
+			AND b.approval_status = 'approved'
 			AND b.type = ?
 			AND b.created_at >= ? AND b.created_at < ?
 			AND b.created_by IN ?

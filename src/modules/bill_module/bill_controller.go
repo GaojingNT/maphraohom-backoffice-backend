@@ -31,6 +31,7 @@ import (
 //	@Param			to		query		string	false	"filter created_at <= this date, YYYY-MM-DD"
 //	@Param			createdBy	query	int		false	"filter by issuing user id (needs bill.creator:filter)"
 //	@Param			deleted	query		string	false	"only = list cancelled bills instead (needs bill:view_deleted)"
+//	@Param			approvalStatus	query	string	false	"pending | returned | rejected | approved"
 //	@Success		200		{object}	paginator.Pagination
 //	@Failure		400		{object}	exception.ErrorResponse
 //	@Failure		500		{object}	exception.ErrorResponse
@@ -72,6 +73,15 @@ func (c Controller) GetBills(f *fiber.Ctx) error {
 		}
 	}
 
+	queryApproval := f.Query("approvalStatus")
+	if queryApproval != "" && !models.IsValidBillApproval(queryApproval) {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, exception.ParameterError{
+			FailedField: "approvalStatus",
+			Tag:         "oneof=pending returned rejected approved",
+			Value:       queryApproval,
+		})
+	}
+
 	if queryType != "" && !models.IsValidBillType(queryType) {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, exception.ParameterError{
 			FailedField: "type",
@@ -109,6 +119,7 @@ func (c Controller) GetBills(f *fiber.Ctx) error {
 		paginator.WithAttributes("created_by", creator),
 		paginator.WithAttributes("deleted", deleted),
 		paginator.WithAttributes("fulfillment", fulfillment),
+		paginator.WithAttributes("approval_status", queryApproval),
 	)
 
 	responseData, err = c.billService().GetBills(ctx, paginate)
@@ -244,6 +255,9 @@ func (c Controller) UpdateBill(f *fiber.Ctx) error {
 		if err == exception.ErrBillFieldImmutable {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.BillFieldImmutableResponseError, err)
 		}
+		if err == exception.ErrBillLocked {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusConflict, exception.BillLockedResponseError, err)
+		}
 		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
 	}
 
@@ -275,6 +289,9 @@ func (c Controller) DeleteBill(f *fiber.Ctx) error {
 	if err != nil {
 		if err == exception.ErrRecordNotFound {
 			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
+		}
+		if err == exception.ErrBillLocked {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusConflict, exception.BillLockedResponseError, err)
 		}
 		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
 	}
@@ -364,4 +381,72 @@ func (c Controller) DeleteSlip(f *fiber.Ctx) error {
 
 	c.m.tracer.TraceEnd(span)
 	return http_response.HttpOkResponse(f, "OK", "Slip deleted successfully")
+}
+
+// DecideBill approves, returns or rejects a bill waiting for approval
+//
+//	@Summary		Approve / return / reject a bill
+//	@Description	decision = approve | return | reject (needs bill:approve).
+//	@Description	approve: the bill takes its book/receipt number now; a receipt
+//	@Description	bill needs fulfillmentType (+ fulfillmentSupplierId). return /
+//	@Description	reject: note (the reason) is required. 409 when the bill's
+//	@Description	status doesn't allow it.
+//	@Tags			Bill Module (Version 1)
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		int				true	"bill id"
+//	@Param			body	body		dtos.DecideBill	true	"decision"
+//	@Success		200		{object}	responses.BillDetailResponse
+//	@Failure		400		{object}	exception.ErrorResponse
+//	@Failure		404		{object}	exception.ErrorResponse
+//	@Failure		409		{object}	exception.ErrorResponse
+//	@Security		BearerAuth
+//	@Router			/api/v1/bills/{id}/approve [post]
+//	@Router			/api/v1/bills/{id}/return [post]
+//	@Router			/api/v1/bills/{id}/reject [post]
+func (c Controller) DecideBill(f *fiber.Ctx, decision string) error {
+	id, _ := f.ParamsInt("id")
+	ctx, span := c.m.tracer.TraceStart(f.Context(), "DecideBillController", trace.WithAttributes(attribute.String("server", "http"), attribute.String("controller", "DecideBill"), attribute.Int("id", id), attribute.String("decision", decision)))
+	defer c.m.tracer.TraceEnd(span)
+
+	dto := new(dtos.DecideBill)
+	if len(f.Body()) > 0 {
+		if err := f.BodyParser(dto); err != nil {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, err)
+		}
+	}
+
+	responseData, fieldErrors, err := c.billService().DecideBill(ctx, id, decision, dto, access.FromCtx(f))
+	if len(fieldErrors) > 0 {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, fieldErrors...)
+	}
+	switch err {
+	case nil:
+	case exception.ErrRecordNotFound:
+		return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
+	case exception.ErrBillNotPending:
+		return exception.HttpErrorResponseMapping(f, fiber.StatusConflict, exception.BillNotPendingResponseError, err)
+	case exception.ErrBillSequenceMissing:
+		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.BillSequenceMissingResponseError, err)
+	default:
+		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
+	}
+	return f.Status(fiber.StatusOK).JSON(responseData)
+}
+
+// PendingApprovalCount is how many bills wait for approval
+//
+//	@Summary		Count bills waiting for approval
+//	@Description	{ "count": n } — live bills with approvalStatus pending (needs bill:approve)
+//	@Tags			Bill Module (Version 1)
+//	@Produce		json
+//	@Success		200	{object}	map[string]int
+//	@Security		BearerAuth
+//	@Router			/api/v1/bills/pending-count [get]
+func (c Controller) PendingApprovalCount(f *fiber.Ctx) error {
+	count, err := c.billService().PendingApprovalCount(f.Context())
+	if err != nil {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
+	}
+	return f.Status(fiber.StatusOK).JSON(fiber.Map{"count": count})
 }

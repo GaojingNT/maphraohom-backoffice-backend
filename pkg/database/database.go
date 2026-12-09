@@ -149,6 +149,7 @@ func AutoMigrate(dbConn *gorm.DB) {
 		models.BillSlip{},
 		models.AgentTarget{},
 		models.StockMovement{},
+		models.BillApprovalEvent{},
 	); err != nil {
 		log.Fatal(err)
 	}
@@ -184,6 +185,12 @@ func AutoMigrate(dbConn *gorm.DB) {
 	// seed, removed: matching it by name re-created it after an admin
 	// renamed the original.)
 	if err := dbConn.Exec(BackfillLitersSQL).Error; err != nil {
+		log.Fatal(err)
+	}
+
+	// Bill numbers: unique per store, type and year; pending bills (0/0)
+	// excluded — see BillNumberIndexSQL.
+	if err := dbConn.Exec(BillNumberIndexSQL).Error; err != nil {
 		log.Fatal(err)
 	}
 

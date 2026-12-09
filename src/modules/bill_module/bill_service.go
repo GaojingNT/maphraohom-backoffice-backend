@@ -262,9 +262,13 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 		PlatformTypeID:        dto.PlatformTypeID,
 		CreatedAt:             dto.CreatedAt,
 		CreatedBy:             &createdBy,
+		Approved:              a.Can(models.PermBillApprove),
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if bill.ApprovalStatus == models.BillApprovalPending {
+		s.notifyApprovers(bill.ID, false)
 	}
 
 	return new(responses.BillDetailResponse).Make(bill), nil, nil
@@ -284,12 +288,19 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 		return nil, nil, exception.ErrRecordNotFound
 	}
 
-	// Locked fields come from the bill itself, not the request.
-	if !a.Can(models.PermBillStoreUpdate) || !a.Can(models.PermBillTypeUpdate) || !a.Can(models.PermBillPlatformEdit) || !a.Can(models.PermBillFulfillment) {
+	// Locked fields come from the bill itself, not the request. Without
+	// bill:approve the bill must still be pending or returned.
+	agentEdit := !a.Can(models.PermBillApprove)
+	resubmit := false
+	if agentEdit || !a.Can(models.PermBillStoreUpdate) || !a.Can(models.PermBillTypeUpdate) || !a.Can(models.PermBillPlatformEdit) || !a.Can(models.PermBillFulfillment) {
 		current, err := s.billRepository().GetBillByID(ctx, id, owner, false)
 		if err != nil {
 			return nil, nil, err
 		}
+		if agentEdit && !models.BillApprovalAgentEditable(current.ApprovalStatus) {
+			return nil, nil, exception.ErrBillLocked
+		}
+		resubmit = agentEdit && current.ApprovalStatus == models.BillApprovalReturned
 		applyUpdateFieldRules(dto, current, a)
 	}
 
@@ -331,9 +342,14 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 		Total:                 total,
 		Items:                 pricedItems,
 		PlatformTypeID:        dto.PlatformTypeID,
+		AgentEdit:             agentEdit,
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	// A returned bill the agent fixed is pending again — tell the admins.
+	if resubmit && bill.ApprovalStatus == models.BillApprovalPending {
+		s.notifyApprovers(bill.ID, true)
 	}
 
 	return new(responses.BillDetailResponse).Make(bill), nil, nil
@@ -351,7 +367,7 @@ func (s Service) DeleteBill(ctx context.Context, id int, a *access.Access) error
 	}
 	deletedBy := a.UserID
 
-	err := s.billRepository().DeleteBill(ctx, id, owner, &deletedBy)
+	err := s.billRepository().DeleteBill(ctx, id, owner, &deletedBy, !a.Can(models.PermBillApprove))
 
 	s.tracer.TraceEnd(childSpan)
 
