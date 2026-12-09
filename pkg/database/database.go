@@ -180,11 +180,12 @@ func AutoMigrate(dbConn *gorm.DB) {
 		log.Fatal(err)
 	}
 
-	// Litres per coconut-water bottle, and the 250 ml product.
+	// Litres per coconut-water bottle. (The 250 ml product was a one-off
+	// seed, removed: matching it by name re-created it after an admin
+	// renamed the original.)
 	if err := dbConn.Exec(BackfillLitersSQL).Error; err != nil {
 		log.Fatal(err)
 	}
-	SeedProducts(dbConn)
 
 	// Built-in roles, permissions and menus (+ first-rollout admin
 	// assignment) — see SeedRBAC.
