@@ -231,9 +231,7 @@ func (s Service) DecideBill(ctx context.Context, id int, decision string, dto *d
 	if err != nil {
 		return nil, nil, err
 	}
-	if decision == DecisionReturn {
-		s.notifyCreatorReturned(bill.ID, note)
-	}
+	s.notifyCreatorOfDecision(bill.ID, decision, note)
 	return new(responses.BillDetailResponse).Make(bill), nil, nil
 }
 

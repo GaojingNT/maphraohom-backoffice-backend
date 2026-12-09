@@ -105,7 +105,7 @@ func TestBuildApprovalMail(t *testing.T) {
 	}
 }
 
-func TestBuildReturnedMail(t *testing.T) {
+func TestBuildDecisionMail(t *testing.T) {
 	bill := models.Bill{
 		CustomerName: "ร้าน <b>ป้า</b>",
 		Total:        decimal.RequireFromString("900"),
@@ -113,7 +113,7 @@ func TestBuildReturnedMail(t *testing.T) {
 	bill.ID = 7
 	bill.CreatedAt = time.Date(2026, 12, 9, 15, 51, 0, 0, time.UTC)
 
-	m := buildReturnedMail(bill, "ราคา <ผิด> ต้อง 130", "https://app.example.test/")
+	m := buildDecisionMail(bill, DecisionReturn, "ราคา <ผิด> ต้อง 130", "https://app.example.test/")
 	if !strings.Contains(m.Subject, "ส่งกลับให้แก้ไข") || !strings.Contains(m.Subject, "฿900.00") {
 		t.Errorf("subject = %q", m.Subject)
 	}
@@ -123,10 +123,22 @@ func TestBuildReturnedMail(t *testing.T) {
 	if !strings.Contains(m.HTML, `href="https://app.example.test/bills/7"`) || !strings.Contains(m.Text, "https://app.example.test/bills/7") {
 		t.Errorf("missing link: %s", m.Text)
 	}
-	if !strings.Contains(m.Text, "ราคา <ผิด> ต้อง 130") || !strings.Contains(m.Text, "09/12/2026 22:51") {
+	if !strings.Contains(m.Text, "ราคา <ผิด> ต้อง 130") || !strings.Contains(m.Text, "09/12/2026 22:51") || !strings.Contains(m.Text, "อนุมัติอีกครั้ง") {
 		t.Errorf("text part = %q", m.Text)
 	}
-	if n := buildReturnedMail(bill, "x", ""); strings.Contains(n.HTML, "href=") || strings.Contains(n.Text, "/bills/") {
+	if n := buildDecisionMail(bill, DecisionReturn, "x", ""); strings.Contains(n.HTML, "href=") || strings.Contains(n.Text, "/bills/") {
 		t.Error("no frontend URL must mean no link")
+	}
+
+	approved := bill
+	approved.BookNo, approved.ReceiptNo = 2, 15
+	a := buildDecisionMail(approved, DecisionApprove, "", "https://app.example.test")
+	if !strings.Contains(a.Subject, "อนุมัติแล้ว") || !strings.Contains(a.Text, "เล่มที่ 2 เลขที่ 15") || strings.Contains(a.Text, "เหตุผล") {
+		t.Errorf("approved mail = %q / %q", a.Subject, a.Text)
+	}
+
+	r := buildDecisionMail(bill, DecisionReject, "ลูกค้ายกเลิก", "https://app.example.test")
+	if !strings.Contains(r.Subject, "ไม่ได้รับการอนุมัติ") || !strings.Contains(r.Text, "เหตุผล: ลูกค้ายกเลิก") || !strings.Contains(r.Text, "แก้ไขไม่ได้") {
+		t.Errorf("rejected mail = %q / %q", r.Subject, r.Text)
 	}
 }

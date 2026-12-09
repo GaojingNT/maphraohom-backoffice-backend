@@ -75,33 +75,70 @@ func buildApprovalMail(bill models.Bill, resubmitted bool, frontendURL string) a
 	return approvalMail{Subject: subject, HTML: body, Text: text}
 }
 
-// buildReturnedMail renders the email to the agent who issued a bill that
-// an admin sent back for changes: the reason and a link to fix it. Pure and
-// unit-tested; every value from the bill and the note is HTML-escaped.
-func buildReturnedMail(bill models.Bill, note string, frontendURL string) approvalMail {
+// buildDecisionMail renders the email to the agent who issued a bill once
+// an admin decides on it: approved (with its new number), returned for
+// changes or rejected (with the reason). Pure and unit-tested; every value
+// from the bill and the note is HTML-escaped.
+func buildDecisionMail(bill models.Bill, decision, note, frontendURL string) approvalMail {
 	total := bill.Total.StringFixed(2)
 	date := bill.CreatedAt.In(bangkok).Format("02/01/2006 15:04")
-	subject := fmt.Sprintf("[มะพร้าวหอม] บิลถูกส่งกลับให้แก้ไข: %s ฿%s", bill.CustomerName, total)
 
+	var headline, title, linkLabel, after, accent, bg string
+	switch decision {
+	case DecisionApprove:
+		title = "บิลได้รับการอนุมัติแล้ว"
+		headline = "ผู้ดูแลอนุมัติบิลของคุณแล้ว"
+		linkLabel = "เปิดบิล"
+		after = "พิมพ์หรือแชร์ใบเสร็จได้จากหน้าบิล"
+		accent, bg = "#2e7d32", "#eaf6ec"
+	case DecisionReject:
+		title = "บิลไม่ได้รับการอนุมัติ"
+		headline = "ผู้ดูแลไม่อนุมัติบิลของคุณ"
+		linkLabel = "เปิดบิล"
+		after = "บิลนี้ปิดแล้ว แก้ไขไม่ได้ หากต้องการให้สร้างบิลใหม่"
+		accent, bg = "#c62828", "#fdecea"
+	default: // DecisionReturn
+		title = "บิลถูกส่งกลับให้แก้ไข"
+		headline = "ผู้ดูแลส่งบิลของคุณกลับมาให้แก้ไข"
+		linkLabel = "เปิดบิลเพื่อแก้ไข"
+		after = "แก้ไขตามเหตุผลแล้วกดบันทึก บิลจะถูกส่งให้ผู้ดูแลอนุมัติอีกครั้ง"
+		accent, bg = "#e0a100", "#fff6e5"
+	}
+	subject := fmt.Sprintf("[มะพร้าวหอม] %s: %s ฿%s", title, bill.CustomerName, total)
+
+	number := ""
+	if decision == DecisionApprove && bill.BookNo > 0 {
+		number = fmt.Sprintf("เล่มที่ %d เลขที่ %d", bill.BookNo, bill.ReceiptNo)
+	}
+	var numberHTML, numberText string
+	if number != "" {
+		numberHTML = "<br>" + number
+		numberText = "\n" + number
+	}
+	var noteHTML, noteText string
+	if strings.TrimSpace(note) != "" {
+		noteHTML = fmt.Sprintf(`<p style="padding:8px 12px;background:%s;border-left:3px solid %s">เหตุผล: %s</p>`, bg, accent, html.EscapeString(note))
+		noteText = "\nเหตุผล: " + note + "\n"
+	}
 	var linkHTML, linkText string
 	if base := strings.TrimRight(strings.TrimSpace(frontendURL), "/"); base != "" {
 		link := base + fmt.Sprintf("/bills/%d", bill.ID)
-		linkHTML = fmt.Sprintf(`<p><a href="%s">เปิดบิลเพื่อแก้ไข</a></p>`, html.EscapeString(link))
-		linkText = "\nเปิดบิลเพื่อแก้ไข: " + link + "\n"
+		linkHTML = fmt.Sprintf(`<p><a href="%s">%s</a></p>`, html.EscapeString(link), linkLabel)
+		linkText = "\n" + linkLabel + ": " + link + "\n"
 	}
+
 	body := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="th"><head><meta charset="utf-8"><title>%s</title></head>
 <body><div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">
-<p>ผู้ดูแลส่งบิลของคุณกลับมาให้แก้ไข</p>
-<p>ลูกค้า: %s<br>ยอดสุทธิ: <b>฿%s</b><br>วันที่สร้าง: %s</p>
-<p style="padding:8px 12px;background:#fff6e5;border-left:3px solid #e0a100">เหตุผล: %s</p>
-<p>แก้ไขตามเหตุผลแล้วกดบันทึก บิลจะถูกส่งให้ผู้ดูแลอนุมัติอีกครั้ง</p>
+<p style="color:%s"><b>%s</b></p>
+<p>ลูกค้า: %s<br>ยอดสุทธิ: <b>฿%s</b><br>วันที่สร้าง: %s%s</p>
+%s<p>%s</p>
 %s</div></body></html>`,
-		html.EscapeString(subject),
-		html.EscapeString(bill.CustomerName), total, date,
-		html.EscapeString(note), linkHTML)
-	text := fmt.Sprintf("ผู้ดูแลส่งบิลของคุณกลับมาให้แก้ไข\n\nลูกค้า: %s\nยอดสุทธิ: ฿%s\nวันที่สร้าง: %s\n\nเหตุผล: %s\n\nแก้ไขตามเหตุผลแล้วกดบันทึก บิลจะถูกส่งให้ผู้ดูแลอนุมัติอีกครั้ง\n%s",
-		bill.CustomerName, total, date, note, linkText)
+		html.EscapeString(subject), accent, headline,
+		html.EscapeString(bill.CustomerName), total, date, numberHTML,
+		noteHTML, after, linkHTML)
+	text := fmt.Sprintf("%s\n\nลูกค้า: %s\nยอดสุทธิ: ฿%s\nวันที่สร้าง: %s%s\n%s\n%s\n%s",
+		headline, bill.CustomerName, total, date, numberText, noteText, after, linkText)
 
 	return approvalMail{Subject: subject, HTML: body, Text: text}
 }
@@ -137,10 +174,10 @@ func (s Service) notifyApprovers(billID int, resubmitted bool) {
 	}()
 }
 
-// notifyCreatorReturned emails the agent who issued a bill that it was sent
-// back for changes, with the admin's reason. Background, like
-// notifyApprovers.
-func (s Service) notifyCreatorReturned(billID int, note string) {
+// notifyCreatorOfDecision emails the agent who issued a bill the admin's
+// decision on it (approved / returned / rejected, with the reason).
+// Background, like notifyApprovers.
+func (s Service) notifyCreatorOfDecision(billID int, decision, note string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
@@ -159,7 +196,7 @@ func (s Service) notifyCreatorReturned(billID int, note string) {
 		if recipient == nil {
 			return
 		}
-		s.sendMail(billID, []approverRecipient{*recipient}, buildReturnedMail(bill, note, config.Global.App.AppFrontendUrl))
+		s.sendMail(billID, []approverRecipient{*recipient}, buildDecisionMail(bill, decision, note, config.Global.App.AppFrontendUrl))
 	}()
 }
 
