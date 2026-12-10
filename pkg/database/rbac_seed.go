@@ -115,6 +115,17 @@ func SeedRBAC(db *gorm.DB) error {
 			}
 		}
 
+		// Agent: permissions agents must not have, even on a role seeded
+		// before they were dropped from AgentPermissions.
+		if agent, ok := roles[models.RoleAgent]; ok && agent != nil {
+			if err := tx.Exec(`
+				DELETE FROM tbl_roles_permissions
+				WHERE role_id = ? AND permission_id IN (SELECT id FROM tbl_permissions WHERE name IN ?)
+			`, agent.ID, models.AgentRevokedPermissions).Error; err != nil {
+				return fmt.Errorf("revoke agent permissions: %w", err)
+			}
+		}
+
 		// First rollout: nobody has a role yet → everyone is admin.
 		var withRole int64
 		if err := tx.Model(&models.User{}).Where("role_id IS NOT NULL").Count(&withRole).Error; err != nil {
