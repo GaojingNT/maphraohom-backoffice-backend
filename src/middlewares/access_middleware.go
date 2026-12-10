@@ -15,6 +15,17 @@ import (
 // perms — no perms means "any logged-in, active user". Must run after
 // JwtAuthProtected. Handlers read the loaded access with access.FromCtx.
 func (m *Middleware) Can(perms ...string) func(*fiber.Ctx) error {
+	return m.can(false, perms)
+}
+
+// CanOnboarding is Can for the few routes an agent may use before
+// accepting the agent agreement (the agreement form itself and its
+// documents). Every other route refuses them with AGR-1001.
+func (m *Middleware) CanOnboarding(perms ...string) func(*fiber.Ctx) error {
+	return m.can(true, perms)
+}
+
+func (m *Middleware) can(allowPending bool, perms []string) func(*fiber.Ctx) error {
 	return func(c *fiber.Ctx) error {
 		a := access.FromCtx(c)
 		if a == nil {
@@ -33,6 +44,10 @@ func (m *Middleware) Can(perms ...string) func(*fiber.Ctx) error {
 			}
 			access.Set(c, loaded)
 			a = loaded
+		}
+
+		if a.AgreementPending && !allowPending {
+			return exception.HttpErrorResponseMapping(c, fiber.StatusForbidden, exception.AgreementRequiredResponseError, exception.ErrAgreementRequired)
 		}
 
 		if len(perms) > 0 && !a.CanAny(perms...) {

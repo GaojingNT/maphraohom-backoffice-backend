@@ -27,6 +27,11 @@ type (
 		Avatar     string `json:"avatar"`
 		NationalID string `json:"nationalId,omitempty"`
 
+		// AgreementRequired: an agent who must accept the agent agreement
+		// (GET /api/v1/me/agreement) before using the app. Every other
+		// request answers 403 AGR-1001 until they do.
+		AgreementRequired bool `json:"agreementRequired"`
+
 		// Relations
 		Role   *GetProfileRoleResponse   `json:"role"`
 		Stores []GetProfileStoreResponse `json:"stores"`

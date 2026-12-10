@@ -19,7 +19,11 @@ type Access struct {
 	// StoreID is the user's store when they belong to exactly one
 	// (tbl_user_stores) — the store an agent's bills are issued for.
 	StoreID *int
-	perms   map[string]bool
+	// AgreementPending: an agent who hasn't accepted the current agent
+	// agreement yet. middlewares.Can refuses their requests (AGR-1001)
+	// except on the onboarding routes (middlewares.CanOnboarding).
+	AgreementPending bool
+	perms            map[string]bool
 }
 
 // New builds an Access directly — for tests and callers that already know
@@ -58,6 +62,11 @@ func Load(db *gorm.DB, userID int) (*Access, error) {
 		id := user.Stores[0].ID
 		a.StoreID = &id
 	}
+	pending, err := models.AgreementRequired(db, user.ID, a.Role)
+	if err != nil {
+		return nil, err
+	}
+	a.AgreementPending = pending
 	return a, nil
 }
 
