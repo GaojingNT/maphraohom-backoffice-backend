@@ -27,15 +27,19 @@ type CreateBillItem struct {
 // nil/0/0 when omitted. Server computes Unit/Subtotal/Total/BookNo/ReceiptNo
 // — anything the client sends for those fields is ignored.
 type CreateBill struct {
-	Type            string           `json:"type"`
-	StoreID         int              `json:"storeId"`
-	CustomerID      *int             `json:"customerId,omitempty"`
-	CustomerName    string           `json:"customerName"`
-	CustomerAddress string           `json:"customerAddress"`
-	CustomerPhone   string           `json:"customerPhone"`
-	Discount        decimal.Decimal  `json:"discount"`
-	ShippingFee     decimal.Decimal  `json:"shippingFee"`
-	Items           []CreateBillItem `json:"items"`
+	Type            string `json:"type"`
+	StoreID         int    `json:"storeId"`
+	CustomerID      *int   `json:"customerId,omitempty"`
+	CustomerName    string `json:"customerName"`
+	CustomerAddress string `json:"customerAddress"`
+	CustomerPhone   string `json:"customerPhone"`
+	// Optional: shop name / branch, backup phone, delivery note.
+	CustomerShopBranch string           `json:"customerShopBranch"`
+	CustomerPhone2     string           `json:"customerPhone2"`
+	CustomerNote       string           `json:"customerNote"`
+	Discount           decimal.Decimal  `json:"discount"`
+	ShippingFee        decimal.Decimal  `json:"shippingFee"`
+	Items              []CreateBillItem `json:"items"`
 	// PlatformTypeID tags the sale's channel (GET /platform-types) —
 	// optional, receipt bills only (400 on a payment bill).
 	PlatformTypeID *int `json:"platformTypeId,omitempty"`
@@ -58,17 +62,21 @@ type CreateBill struct {
 // entire line-item set. BookNo/ReceiptNo and the slip are never touched.
 // PlatformTypeID replaces the bill's platform — omit/null clears it.
 type UpdateBill struct {
-	Type            string           `json:"type"`
-	StoreID         int              `json:"storeId"`
-	CustomerID      *int             `json:"customerId,omitempty"`
-	CustomerName    string           `json:"customerName"`
-	CustomerAddress string           `json:"customerAddress"`
-	CustomerPhone   string           `json:"customerPhone"`
-	Discount        decimal.Decimal  `json:"discount"`
-	ShippingFee     decimal.Decimal  `json:"shippingFee"`
-	Items           []CreateBillItem `json:"items"`
-	PlatformTypeID  *int             `json:"platformTypeId,omitempty"`
-	Note            string           `json:"note"`
+	Type            string `json:"type"`
+	StoreID         int    `json:"storeId"`
+	CustomerID      *int   `json:"customerId,omitempty"`
+	CustomerName    string `json:"customerName"`
+	CustomerAddress string `json:"customerAddress"`
+	CustomerPhone   string `json:"customerPhone"`
+	// Optional: shop name / branch, backup phone, delivery note.
+	CustomerShopBranch string           `json:"customerShopBranch"`
+	CustomerPhone2     string           `json:"customerPhone2"`
+	CustomerNote       string           `json:"customerNote"`
+	Discount           decimal.Decimal  `json:"discount"`
+	ShippingFee        decimal.Decimal  `json:"shippingFee"`
+	Items              []CreateBillItem `json:"items"`
+	PlatformTypeID     *int             `json:"platformTypeId,omitempty"`
+	Note               string           `json:"note"`
 
 	Fulfillment
 }

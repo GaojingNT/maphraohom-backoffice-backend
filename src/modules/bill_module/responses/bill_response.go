@@ -80,9 +80,13 @@ type (
 		CustomerName    string                                  `json:"customerName"`
 		CustomerAddress string                                  `json:"customerAddress"`
 		CustomerPhone   string                                  `json:"customerPhone"`
-		Discount        decimal.Decimal                         `json:"discount"`
-		ShippingFee     decimal.Decimal                         `json:"shippingFee"`
-		Total           decimal.Decimal                         `json:"total"`
+		// Optional extras: shop name / branch, backup phone, delivery note.
+		CustomerShopBranch string          `json:"customerShopBranch"`
+		CustomerPhone2     string          `json:"customerPhone2"`
+		CustomerNote       string          `json:"customerNote"`
+		Discount           decimal.Decimal `json:"discount"`
+		ShippingFee        decimal.Decimal `json:"shippingFee"`
+		Total              decimal.Decimal `json:"total"`
 		// SlipURL is the first of Slips' URLs (null when there are none) —
 		// kept for clients from before a bill could carry several slips.
 		SlipURL *string `json:"slipUrl"`
@@ -294,6 +298,9 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		CustomerName:          bill.CustomerName,
 		CustomerAddress:       bill.CustomerAddress,
 		CustomerPhone:         bill.CustomerPhone,
+		CustomerShopBranch:    bill.CustomerShopBranch,
+		CustomerPhone2:        bill.CustomerPhone2,
+		CustomerNote:          bill.CustomerNote,
 		Discount:              bill.Discount,
 		ShippingFee:           bill.ShippingFee,
 		Total:                 bill.Total,

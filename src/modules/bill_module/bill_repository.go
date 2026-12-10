@@ -56,6 +56,7 @@ type CreateBillInput struct {
 	CustomerName    string
 	CustomerAddress string
 	CustomerPhone   string
+	CustomerExtras  CustomerExtras
 	Discount        decimal.Decimal
 	ShippingFee     decimal.Decimal
 	Total           decimal.Decimal
@@ -92,6 +93,7 @@ type UpdateBillInput struct {
 	CustomerName    string
 	CustomerAddress string
 	CustomerPhone   string
+	CustomerExtras  CustomerExtras
 	Discount        decimal.Decimal
 	ShippingFee     decimal.Decimal
 	Total           decimal.Decimal
@@ -646,6 +648,9 @@ func newBill(input CreateBillInput, bookNo int, receiptNo int, customerID int) m
 		CustomerName:          input.CustomerName,
 		CustomerAddress:       input.CustomerAddress,
 		CustomerPhone:         input.CustomerPhone,
+		CustomerShopBranch:    input.CustomerExtras.ShopBranch,
+		CustomerPhone2:        input.CustomerExtras.Phone2,
+		CustomerNote:          input.CustomerExtras.Note,
 		Discount:              input.Discount,
 		ShippingFee:           input.ShippingFee,
 		Total:                 input.Total,
@@ -681,6 +686,9 @@ func applyBillUpdate(bill *models.Bill, input UpdateBillInput, customerID int, n
 	bill.CustomerName = input.CustomerName
 	bill.CustomerAddress = input.CustomerAddress
 	bill.CustomerPhone = input.CustomerPhone
+	bill.CustomerShopBranch = input.CustomerExtras.ShopBranch
+	bill.CustomerPhone2 = input.CustomerExtras.Phone2
+	bill.CustomerNote = input.CustomerExtras.Note
 	bill.Discount = input.Discount
 	bill.ShippingFee = input.ShippingFee
 	bill.Total = input.Total
@@ -765,6 +773,9 @@ func (r Repository) CreateBill(ctx context.Context, input CreateBillInput) (mode
 
 				customerID, txErr := r.resolveCustomerID(tx, input.CustomerID, input.CustomerName, input.CustomerAddress, input.CustomerPhone, input.CustomerOwner, input.CreatedBy)
 				if txErr != nil {
+					return txErr
+				}
+				if txErr = saveCustomerExtras(tx, customerID, input.CustomerExtras); txErr != nil {
 					return txErr
 				}
 
@@ -882,6 +893,9 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 				if txErr != nil {
 					return txErr
 				}
+				if txErr = saveCustomerExtras(tx, customerID, input.CustomerExtras); txErr != nil {
+					return txErr
+				}
 
 				billItems := make([]models.BillItem, 0, len(input.Items))
 				for _, item := range input.Items {
@@ -991,6 +1005,23 @@ func (r Repository) resolveCustomerID(tx *gorm.DB, customerID *int, name string,
 	}
 
 	return r.resolveCustomer(tx, name, address, phone, owner, createdBy)
+}
+
+// CustomerExtras are the optional counterparty fields of a bill: shop name
+// / branch, backup phone and delivery note (already trimmed).
+type CustomerExtras struct {
+	ShopBranch string
+	Phone2     string
+	Note       string
+}
+
+// saveCustomerExtras keeps the customer's extras equal to the bill just
+// saved, so the next bill for them prefills the latest values (clearing a
+// field on the bill clears it on the customer too). The bill keeps its own
+// snapshot.
+func saveCustomerExtras(tx *gorm.DB, customerID int, e CustomerExtras) error {
+	return tx.Model(&models.Customer{}).Where("id = ?", customerID).
+		Updates(map[string]any{"shop_branch": e.ShopBranch, "phone2": e.Phone2, "note": e.Note}).Error
 }
 
 // scopeCustomers narrows a customers query to owner's customers (nil = all).
