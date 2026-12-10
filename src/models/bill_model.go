@@ -99,6 +99,12 @@ type Bill struct {
 	CustomerName    string `json:"customerName" gorm:"column:customer_name;size:255;"`
 	CustomerAddress string `json:"customerAddress" gorm:"column:customer_address;size:255;"`
 	CustomerPhone   string `json:"customerPhone" gorm:"column:customer_phone;size:50;"`
+	// Optional counterparty extras, snapshotted like the fields above:
+	// shop name / branch, a backup phone, and a delivery note (carrier,
+	// drop-off point…). "" = none.
+	CustomerShopBranch string `json:"customerShopBranch" gorm:"column:customer_shop_branch;size:255;not null;default:'';"`
+	CustomerPhone2     string `json:"customerPhone2" gorm:"column:customer_phone2;size:50;not null;default:'';"`
+	CustomerNote       string `json:"customerNote" gorm:"column:customer_note;size:500;not null;default:'';"`
 
 	Discount    decimal.Decimal `json:"discount" gorm:"column:discount;type:numeric(12,2);not null;default:0;"`
 	ShippingFee decimal.Decimal `json:"shippingFee" gorm:"column:shipping_fee;type:numeric(12,2);not null;default:0;"`

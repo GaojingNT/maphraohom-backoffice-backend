@@ -165,3 +165,31 @@ func validateBillNote(note string) []exception.ParameterError {
 	}
 	return nil
 }
+
+// customerExtras trims the optional counterparty fields of a bill body.
+func customerExtras(shopBranch, phone2, note string) CustomerExtras {
+	return CustomerExtras{
+		ShopBranch: strings.TrimSpace(shopBranch),
+		Phone2:     strings.TrimSpace(phone2),
+		Note:       strings.TrimSpace(note),
+	}
+}
+
+// validateCustomerExtras checks their lengths against the columns.
+func validateCustomerExtras(shopBranch, phone2, note string) []exception.ParameterError {
+	var errs []exception.ParameterError
+	for _, f := range []struct {
+		field string
+		value string
+		max   int
+	}{
+		{"customerShopBranch", shopBranch, 255},
+		{"customerPhone2", phone2, 50},
+		{"customerNote", note, 500},
+	} {
+		if utf8.RuneCountInString(strings.TrimSpace(f.value)) > f.max {
+			errs = append(errs, exception.ParameterError{FailedField: f.field, Tag: fmt.Sprintf("max=%d", f.max), Value: ""})
+		}
+	}
+	return errs
+}

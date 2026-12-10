@@ -29,16 +29,23 @@ type (
 		Image string `json:"image"`
 		// IsSupplier: also ships goods for us (ฝากส่ง).
 		IsSupplier bool `json:"isSupplier"`
+		// Latest extras (prefill the bill form).
+		ShopBranch string `json:"shopBranch"`
+		Phone2     string `json:"phone2"`
+		Note       string `json:"note"`
 	}
 
 	// CustomerDetailResponse is the shape returned by GET /customers/:id.
 	CustomerDetailResponse struct {
-		ID        int    `json:"id"`
-		Name      string `json:"name"`
-		Phone     string `json:"phone"`
-		Image     string `json:"image"`
-		CreatedAt string `json:"createdAt"`
-		UpdatedAt string `json:"updatedAt"`
+		ID         int    `json:"id"`
+		Name       string `json:"name"`
+		Phone      string `json:"phone"`
+		Image      string `json:"image"`
+		ShopBranch string `json:"shopBranch"`
+		Phone2     string `json:"phone2"`
+		Note       string `json:"note"`
+		CreatedAt  string `json:"createdAt"`
+		UpdatedAt  string `json:"updatedAt"`
 	}
 
 	// CustomerAddressItem is the shape returned by GET /customers/:id/addresses.
@@ -70,6 +77,9 @@ func (CustomerListItem) Collection(customers []models.Customer) []CustomerListIt
 			Image: ImageURL(customer.Image),
 
 			IsSupplier: customer.IsSupplier,
+			ShopBranch: customer.ShopBranch,
+			Phone2:     customer.Phone2,
+			Note:       customer.Note,
 		})
 	}
 	return items
@@ -77,12 +87,15 @@ func (CustomerListItem) Collection(customers []models.Customer) []CustomerListIt
 
 func (response *CustomerDetailResponse) Make(customer models.Customer) *CustomerDetailResponse {
 	return &CustomerDetailResponse{
-		ID:        customer.ID,
-		Name:      customer.Name,
-		Phone:     customer.Phone,
-		Image:     ImageURL(customer.Image),
-		CreatedAt: customer.CreatedAt.Format("2006-01-02 15:04:05"),
-		UpdatedAt: customer.UpdatedAt.Format("2006-01-02 15:04:05"),
+		ID:         customer.ID,
+		Name:       customer.Name,
+		Phone:      customer.Phone,
+		Image:      ImageURL(customer.Image),
+		ShopBranch: customer.ShopBranch,
+		Phone2:     customer.Phone2,
+		Note:       customer.Note,
+		CreatedAt:  customer.CreatedAt.Format("2006-01-02 15:04:05"),
+		UpdatedAt:  customer.UpdatedAt.Format("2006-01-02 15:04:05"),
 	}
 }
 

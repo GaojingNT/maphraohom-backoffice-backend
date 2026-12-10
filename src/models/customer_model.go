@@ -12,6 +12,12 @@ type Customer struct {
 	Name  string `json:"name" gorm:"column:name;size:255;not null;"`
 	Phone string `json:"phone" gorm:"column:phone;size:50;"`
 
+	// Latest extras entered on this customer's bills (prefill the next
+	// one): shop name / branch, a backup phone, a delivery note. "" = none.
+	ShopBranch string `json:"shopBranch" gorm:"column:shop_branch;size:255;not null;default:'';"`
+	Phone2     string `json:"phone2" gorm:"column:phone2;size:50;not null;default:'';"`
+	Note       string `json:"note" gorm:"column:note;size:500;not null;default:'';"`
+
 	// Image is the storage key of the customer's profile photo ("" = none),
 	// set by admins (customer:update) via PUT /customers/:id/image.
 	Image string `json:"image" gorm:"column:image;size:500;not null;default:'';"`
@@ -45,5 +51,5 @@ type Customer struct {
 
 // Customer searchable attributes
 func CustomerSearchable() []string {
-	return []string{"name", "phone"}
+	return []string{"name", "phone", "shop_branch"}
 }
