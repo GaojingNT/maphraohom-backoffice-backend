@@ -22,6 +22,7 @@ import (
 //	@Param			page	query		string	false	"page number"
 //	@Param			limit	query		string	false	"page size"
 //	@Param			search	query		string	false	"search keyword"
+//	@Param			supplier	query	string	false	"\"exclude\" leaves out customers flagged as suppliers"
 //	@Success		200		{object}	paginator.Pagination
 //	@Failure		500		{object}	exception.ErrorResponse
 //	@Security		BearerAuth
@@ -45,6 +46,7 @@ func (c Controller) GetCustomers(f *fiber.Ctx) error {
 		paginator.WithAttributes("search_by", querySearchBy),
 		paginator.WithAttributes("searchable", models.CustomerSearchable()),
 		paginator.WithAttributes("owner_id", ownerAttr(customerOwner(f))),
+		paginator.WithAttributes("exclude_suppliers", f.Query("supplier") == "exclude"),
 	)
 
 	responseData, err = c.customerService().GetCustomers(ctx, paginate)

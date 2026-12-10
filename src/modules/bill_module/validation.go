@@ -3,6 +3,7 @@ package bill_module
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
@@ -152,4 +153,15 @@ func validPlatformFilter(value string) bool {
 type decimalLike interface {
 	IsNegative() bool
 	String() string
+}
+
+// maxBillNote is the longest note a bill keeps (tbl_bills.note size).
+const maxBillNote = 500
+
+// validateBillNote rejects a note longer than maxBillNote characters.
+func validateBillNote(note string) []exception.ParameterError {
+	if utf8.RuneCountInString(strings.TrimSpace(note)) > maxBillNote {
+		return []exception.ParameterError{{FailedField: "note", Tag: "max=500", Value: ""}}
+	}
+	return nil
 }

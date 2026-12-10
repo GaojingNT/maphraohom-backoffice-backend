@@ -240,6 +240,7 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 	if err != nil {
 		return nil, nil, err
 	}
+	fieldErrors = append(fieldErrors, validateBillNote(dto.Note)...)
 	if fieldErrors = append(fieldErrors, fulfillmentErrors...); len(fieldErrors) > 0 {
 		return nil, fieldErrors, nil
 	}
@@ -248,6 +249,7 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 		FulfillmentType:       dto.FulfillmentType,
 		FulfillmentSupplierID: dto.FulfillmentSupplierID,
 		SettlesSupplierPeriod: dto.SettlesSupplierPeriod,
+		Note:                  strings.TrimSpace(dto.Note),
 		CustomerOwner:         customerOwner,
 		Type:                  billType,
 		StoreID:               dto.StoreID,
@@ -320,6 +322,7 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 	if err != nil {
 		return nil, nil, err
 	}
+	fieldErrors = append(fieldErrors, validateBillNote(dto.Note)...)
 	if fieldErrors = append(fieldErrors, fulfillmentErrors...); len(fieldErrors) > 0 {
 		return nil, fieldErrors, nil
 	}
@@ -328,6 +331,7 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 		FulfillmentType:       dto.FulfillmentType,
 		FulfillmentSupplierID: dto.FulfillmentSupplierID,
 		SettlesSupplierPeriod: dto.SettlesSupplierPeriod,
+		Note:                  strings.TrimSpace(dto.Note),
 		Owner:                 owner,
 		UpdatedBy:             &updatedBy,
 		CustomerOwner:         customerOwner,

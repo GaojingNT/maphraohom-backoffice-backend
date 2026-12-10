@@ -39,6 +39,8 @@ type CreateBill struct {
 	// PlatformTypeID tags the sale's channel (GET /platform-types) —
 	// optional, receipt bills only (400 on a payment bill).
 	PlatformTypeID *int `json:"platformTypeId,omitempty"`
+	// Note: optional free text printed on the bill (≤ 500 characters).
+	Note string `json:"note"`
 
 	Fulfillment
 	// CreatedAt lets the client back- or post-date a bill (e.g. entering one
@@ -66,6 +68,7 @@ type UpdateBill struct {
 	ShippingFee     decimal.Decimal  `json:"shippingFee"`
 	Items           []CreateBillItem `json:"items"`
 	PlatformTypeID  *int             `json:"platformTypeId,omitempty"`
+	Note            string           `json:"note"`
 
 	Fulfillment
 }
@@ -77,8 +80,9 @@ type UpdateBill struct {
 //   - receipt bill: FulfillmentType "stock" (from our warehouse) or
 //     "supplier" with FulfillmentSupplierID (a customer flagged
 //     is_supplier) — required when an admin saves a receipt bill;
-//   - payment bill: SettlesSupplierPeriod "YYYY-MM" optionally links it to
-//     the supplier month it pays for (the bill's customerId must be that
+//   - payment bill: SettlesSupplierPeriod optionally links it to the
+//     supplier statement it pays for — "YYYY-MM" or
+//     "YYYY-MM-DD..YYYY-MM-DD" (the bill's customerId must be that
 //     supplier).
 type Fulfillment struct {
 	FulfillmentType       *string `json:"fulfillmentType,omitempty"`

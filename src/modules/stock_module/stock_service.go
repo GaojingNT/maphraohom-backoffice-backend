@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/src/models"
+	"maphraohom.app/maphraohom-backoffice/src/modules/customer_module/responses"
 )
 
 const periodLayout = "2006-01"
@@ -26,6 +27,38 @@ func parsePeriod(period string, now time.Time) (string, time.Time, time.Time, er
 		return "", time.Time{}, time.Time{}, errInvalidPeriod
 	}
 	return period, from, from.AddDate(0, 1, 0), nil
+}
+
+// maxRangeDays caps a custom statement range.
+const maxRangeDays = 366
+
+var errInvalidRange = errors.New("from/to must be YYYY-MM-DD, from <= to, at most 366 days")
+
+// statementRange resolves a statement's dates: from/to ("YYYY-MM-DD",
+// inclusive) when given, else period ("YYYY-MM", default this month). It
+// returns the [start, end) bounds, the inclusive dates, and the settle key
+// a payment bill stores for it — "YYYY-MM" when the range is exactly one
+// calendar month (so month and range views agree), else "from..to".
+func statementRange(period, fromQ, toQ string, now time.Time) (start, end time.Time, from, to, key string, err error) {
+	if fromQ == "" && toQ == "" {
+		p, s, e, perr := parsePeriod(period, now)
+		if perr != nil {
+			return time.Time{}, time.Time{}, "", "", "", perr
+		}
+		return s, e, s.Format(time.DateOnly), e.AddDate(0, 0, -1).Format(time.DateOnly), p, nil
+	}
+	s, err1 := time.ParseInLocation(time.DateOnly, fromQ, time.Local)
+	last, err2 := time.ParseInLocation(time.DateOnly, toQ, time.Local)
+	if err1 != nil || err2 != nil || s.Format(time.DateOnly) != fromQ || last.Format(time.DateOnly) != toQ ||
+		last.Before(s) || last.Sub(s) > maxRangeDays*24*time.Hour {
+		return time.Time{}, time.Time{}, "", "", "", errInvalidRange
+	}
+	e := last.AddDate(0, 0, 1)
+	key = fromQ + ".." + toQ
+	if s.Day() == 1 && e.Day() == 1 && s.AddDate(0, 1, 0).Equal(e) {
+		key = s.Format(periodLayout)
+	}
+	return s, e, fromQ, toQ, key, nil
 }
 
 // BalanceRow is one coconut-meat product in the warehouse. BalanceKg =
@@ -66,7 +99,15 @@ func buildBalances(meat []models.Product, totals map[int]balanceRow, names map[i
 	for id := range totals {
 		add(id, names[id])
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ProductName < out[j].ProductName })
+	// Busiest first: kg received + sold + adjusted (either way), all
+	// time; untouched products last, by name.
+	moved := func(r BalanceRow) decimal.Decimal { return r.InKg.Add(r.OutKg).Add(r.AdjustKg.Abs()) }
+	sort.SliceStable(out, func(i, j int) bool {
+		if c := moved(out[i]).Cmp(moved(out[j])); c != 0 {
+			return c > 0
+		}
+		return out[i].ProductName < out[j].ProductName
+	})
 	return out
 }
 
@@ -154,19 +195,54 @@ func makeMovements(rows []movementRow) []MovementResponse {
 	return out
 }
 
-// SupplierResponse is a customer flagged as a supplier.
+// SupplierResponse is a customer flagged as a supplier. Image is the
+// profile photo URL ("" = none); ShippingRate is baht per shipment.
 type SupplierResponse struct {
-	ID    int    `json:"id"`
-	Name  string `json:"name"`
-	Phone string `json:"phone"`
+	ID           int             `json:"id"`
+	Name         string          `json:"name"`
+	Phone        string          `json:"phone"`
+	Image        string          `json:"image"`
+	ShippingRate decimal.Decimal `json:"shippingRate"`
 }
 
-// StatementResponse is a supplier's month: what they shipped for us (per
-// product and unit — the user works out the money), the bills, and the
-// payment bills linked to the month.
+func makeSupplier(c models.Customer) SupplierResponse {
+	return SupplierResponse{ID: c.ID, Name: c.Name, Phone: c.Phone, Image: responses.ImageURL(c.Image), ShippingRate: c.ShippingRate}
+}
+
+// ShippingSummary counts a statement's shipments: bills with a shipping
+// fee other than 0 are charged at the supplier's rate; 0-fee bills are
+// not counted. Amount = WithFee × Rate.
+type ShippingSummary struct {
+	Rate       decimal.Decimal `json:"rate"`
+	WithFee    int             `json:"withFee"`
+	WithoutFee int             `json:"withoutFee"`
+	Amount     decimal.Decimal `json:"amount"`
+}
+
+func summarizeShipping(rate decimal.Decimal, bills []statementBill) ShippingSummary {
+	s := ShippingSummary{Rate: rate}
+	for _, b := range bills {
+		if b.ShippingFee.IsZero() {
+			s.WithoutFee++
+		} else {
+			s.WithFee++
+		}
+	}
+	s.Amount = rate.Mul(decimal.NewFromInt(int64(s.WithFee)))
+	return s
+}
+
+// StatementResponse is a supplier's statement for a month or a date range
+// (From/To inclusive): what they shipped for us (per product and unit —
+// the user works out the money), the bills, the shipping count, and the
+// payment bills linked to it (by SettleKey).
 type StatementResponse struct {
 	Supplier  SupplierResponse    `json:"supplier"`
 	Period    string              `json:"period"`
+	From      string              `json:"from"`
+	To        string              `json:"to"`
+	SettleKey string              `json:"settleKey"`
+	Shipping  ShippingSummary     `json:"shipping"`
 	Items     []StatementItemResp `json:"items"`
 	TotalKg   decimal.Decimal     `json:"totalKg"`
 	BillCount int                 `json:"billCount"`
@@ -189,6 +265,7 @@ type StatementBillResp struct {
 	CreatedAt    time.Time       `json:"createdAt"`
 	CustomerName string          `json:"customerName"`
 	Total        decimal.Decimal `json:"total"`
+	ShippingFee  decimal.Decimal `json:"shippingFee"`
 }
 
 func makeStatementBills(rows []statementBill) []StatementBillResp {
@@ -201,10 +278,19 @@ func makeStatementBills(rows []statementBill) []StatementBillResp {
 
 // buildStatement assembles the statement; TotalKg sums the items billed in
 // กก. (the dot ignored).
-func buildStatement(supplier models.Customer, period string, items []statementItem, bills []statementBill, payments []statementBill) StatementResponse {
+// Period is the month ("YYYY-MM") when the range is one, else "".
+func buildStatement(supplier models.Customer, from, to, key string, items []statementItem, bills []statementBill, payments []statementBill) StatementResponse {
+	period := ""
+	if !strings.Contains(key, "..") {
+		period = key
+	}
 	resp := StatementResponse{
-		Supplier:  SupplierResponse{ID: supplier.ID, Name: supplier.Name, Phone: supplier.Phone},
+		Supplier:  makeSupplier(supplier),
 		Period:    period,
+		From:      from,
+		To:        to,
+		SettleKey: key,
+		Shipping:  summarizeShipping(supplier.ShippingRate, bills),
 		Items:     make([]StatementItemResp, 0, len(items)),
 		TotalKg:   decimal.Zero,
 		BillCount: len(bills),

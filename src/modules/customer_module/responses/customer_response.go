@@ -27,6 +27,8 @@ type (
 		Name  string `json:"name"`
 		Phone string `json:"phone"`
 		Image string `json:"image"`
+		// IsSupplier: also ships goods for us (ฝากส่ง).
+		IsSupplier bool `json:"isSupplier"`
 	}
 
 	// CustomerDetailResponse is the shape returned by GET /customers/:id.
@@ -66,6 +68,8 @@ func (CustomerListItem) Collection(customers []models.Customer) []CustomerListIt
 			Name:  customer.Name,
 			Phone: customer.Phone,
 			Image: ImageURL(customer.Image),
+
+			IsSupplier: customer.IsSupplier,
 		})
 	}
 	return items

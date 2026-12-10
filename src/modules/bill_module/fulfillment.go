@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
+	"time"
 
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/src/access"
@@ -17,6 +19,21 @@ import (
 const FulfillmentFilterNone = "none"
 
 var periodPattern = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
+
+// validSettleKey reports whether v is a supplier statement key: a month
+// "YYYY-MM" or an inclusive range "YYYY-MM-DD..YYYY-MM-DD" (from ≤ to).
+func validSettleKey(v string) bool {
+	if periodPattern.MatchString(v) {
+		return true
+	}
+	from, to, ok := strings.Cut(v, "..")
+	if !ok {
+		return false
+	}
+	f, err1 := time.Parse(time.DateOnly, from)
+	t, err2 := time.Parse(time.DateOnly, to)
+	return err1 == nil && err2 == nil && f.Format(time.DateOnly) == from && t.Format(time.DateOnly) == to && !t.Before(f)
+}
 
 // validFulfillmentFilter reports whether ?fulfillment= is empty or a known
 // value.
@@ -44,8 +61,8 @@ func checkFulfillment(ctx context.Context, billType string, customerID *int, f *
 			f.SettlesSupplierPeriod = nil
 			return nil, nil
 		}
-		if !periodPattern.MatchString(*f.SettlesSupplierPeriod) {
-			return []exception.ParameterError{{FailedField: "settlesSupplierPeriod", Tag: "YYYY-MM", Value: *f.SettlesSupplierPeriod}}, nil
+		if !validSettleKey(*f.SettlesSupplierPeriod) {
+			return []exception.ParameterError{{FailedField: "settlesSupplierPeriod", Tag: "YYYY-MM|YYYY-MM-DD..YYYY-MM-DD", Value: *f.SettlesSupplierPeriod}}, nil
 		}
 		if customerID == nil {
 			return []exception.ParameterError{{FailedField: "settlesSupplierPeriod", Tag: "requires_supplier_customer", Value: *f.SettlesSupplierPeriod}}, nil
