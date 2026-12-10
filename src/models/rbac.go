@@ -94,10 +94,14 @@ var AllPermissions = []string{
 var AgentPermissions = []string{
 	PermBillViewOwn, PermBillCreate, PermBillUpdateOwn, PermBillDeleteOwn,
 	PermCustomerViewOwn, PermCustomerCreate,
-	PermReportView,
 	PermDashboardViewOwn, PermTargetViewOwn,
 	PermProfileUpdate,
 }
+
+// AgentRevokedPermissions are taken away from the agent role on every
+// start: agents see only their own target, never the shop's totals
+// (report:view — the ภาพรวมร้าน report and revenue figures).
+var AgentRevokedPermissions = []string{PermReportView}
 
 // MenuSeed is one built-in menu entry. Parent is the KeyName of the parent
 // menu ("" for a top-level menu). Roles lists which seeded roles see it.
