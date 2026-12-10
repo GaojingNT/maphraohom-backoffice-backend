@@ -30,11 +30,13 @@ func (r Repository) GetCustomerPaginate(ctx context.Context, pagination *paginat
 	if ownerAttribute != 0 {
 		tx = tx.Where("created_by = ?", ownerAttribute)
 	}
+	// Search before Paginate, so totalRows/totalPages count the matches,
+	// not every customer.
+	tx = tx.Scopes(models.SearchingScope(models.CustomerSearchable(), searchAttribute, searchByAttribute))
 
 	utils.Block{
 		Try: func() {
 			if err = tx.
-				Scopes(models.SearchingScope(models.CustomerSearchable(), searchAttribute, searchByAttribute)).
 				Scopes(paginator.Paginate(customers, pagination, tx)).
 				Find(&customers).Error; err != nil {
 				utils.Throw(err)

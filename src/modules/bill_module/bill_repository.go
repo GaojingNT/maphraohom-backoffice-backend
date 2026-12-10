@@ -563,6 +563,7 @@ func preloadBillDetail(db *gorm.DB) *gorm.DB {
 			return db.Order("id")
 		}).
 		Preload("FulfillmentSupplier", selectCustomerName).
+		Preload("Customer", selectCustomerImage).
 		Preload("Creator", selectCreatorForReceipt).
 		Preload("Creator.Role", func(db *gorm.DB) *gorm.DB { return db.Select("id", "name") }).
 		Preload("Creator.CreatedByUser", selectSignerUser).
@@ -584,6 +585,12 @@ func selectCreatorForReceipt(db *gorm.DB) *gorm.DB {
 // showing its supplier after that customer is removed).
 func selectCustomerName(db *gorm.DB) *gorm.DB {
 	return db.Unscoped().Select("id", "name")
+}
+
+// selectCustomerImage is the linked customer's photo key (unscoped, like
+// selectCustomerName).
+func selectCustomerImage(db *gorm.DB) *gorm.DB {
+	return db.Unscoped().Select("id", "image")
 }
 
 // selectSignerUser is a signatory's name and signature only.

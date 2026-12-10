@@ -1,6 +1,24 @@
 package responses
 
-import "maphraohom.app/maphraohom-backoffice/src/models"
+import (
+	"fmt"
+
+	"maphraohom.app/maphraohom-backoffice/src/models"
+)
+
+// ImageURLBuilder turns a stored object key into a URL the client loads
+// through the GET /api/v1/files/* proxy (same as store logos and slips).
+var ImageURLBuilder = func(key string) string {
+	return fmt.Sprintf("/api/v1/files/%s", key)
+}
+
+// ImageURL is the customer photo's URL, or "" when there is none.
+func ImageURL(key string) string {
+	if key == "" {
+		return ""
+	}
+	return ImageURLBuilder(key)
+}
 
 type (
 	// CustomerListItem is the shape returned by GET /customers.
@@ -8,6 +26,7 @@ type (
 		ID    int    `json:"id"`
 		Name  string `json:"name"`
 		Phone string `json:"phone"`
+		Image string `json:"image"`
 	}
 
 	// CustomerDetailResponse is the shape returned by GET /customers/:id.
@@ -15,6 +34,7 @@ type (
 		ID        int    `json:"id"`
 		Name      string `json:"name"`
 		Phone     string `json:"phone"`
+		Image     string `json:"image"`
 		CreatedAt string `json:"createdAt"`
 		UpdatedAt string `json:"updatedAt"`
 	}
@@ -45,6 +65,7 @@ func (CustomerListItem) Collection(customers []models.Customer) []CustomerListIt
 			ID:    customer.ID,
 			Name:  customer.Name,
 			Phone: customer.Phone,
+			Image: ImageURL(customer.Image),
 		})
 	}
 	return items
@@ -55,6 +76,7 @@ func (response *CustomerDetailResponse) Make(customer models.Customer) *Customer
 		ID:        customer.ID,
 		Name:      customer.Name,
 		Phone:     customer.Phone,
+		Image:     ImageURL(customer.Image),
 		CreatedAt: customer.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedAt: customer.UpdatedAt.Format("2006-01-02 15:04:05"),
 	}

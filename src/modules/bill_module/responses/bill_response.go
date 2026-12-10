@@ -69,6 +69,8 @@ type (
 		StoreAddress string `json:"storeAddress"`
 		StorePhone   string `json:"storePhone"`
 		CustomerID   *int   `json:"customerId,omitempty"`
+		// CustomerImage is the linked customer's profile photo URL ("" = none).
+		CustomerImage string `json:"customerImage"`
 		// PlatformTypeID/PlatformType are null when the bill has no
 		// platform (always on payment bills).
 		PlatformTypeID  *int                                    `json:"platformTypeId"`
@@ -243,6 +245,11 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		}
 	}
 
+	var customerImage string
+	if bill.Customer != nil && bill.Customer.Image != "" {
+		customerImage = SlipURLBuilder(bill.Customer.Image)
+	}
+
 	var slipURL *string
 	if bill.Slip != nil {
 		url := SlipURLBuilder(*bill.Slip)
@@ -276,6 +283,7 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		StoreAddress:          storeAddress,
 		StorePhone:            storePhone,
 		CustomerID:            bill.CustomerID,
+		CustomerImage:         customerImage,
 		PlatformTypeID:        bill.PlatformTypeID,
 		PlatformType:          platformResponses.Make(bill.PlatformType),
 		BookNo:                bill.BookNo,
