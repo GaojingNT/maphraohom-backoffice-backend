@@ -104,3 +104,21 @@ func TestFieldRulesHideFulfillmentFromAgents(t *testing.T) {
 		t.Error("admin keeps fulfillment")
 	}
 }
+
+func TestValidSettleKeyFitsColumn(t *testing.T) {
+	// tbl_bills.settles_supplier_period is varchar(22).
+	if k := "2026-12-05..2026-12-20"; len(k) > 22 || !validSettleKey(k) {
+		t.Errorf("range key %q (len %d) must fit the column", k, len(k))
+	}
+}
+
+func TestValidSettleKey(t *testing.T) {
+	for v, want := range map[string]bool{
+		"2026-12": true, "2026-12-05..2026-12-20": true, "2026-12-05..2026-12-05": true,
+		"2026-13": false, "2026-12-20..2026-12-05": false, "2026-12-05": false, "2026-12-05..": false, "2026-02-30..2026-03-01": false,
+	} {
+		if got := validSettleKey(v); got != want {
+			t.Errorf("validSettleKey(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

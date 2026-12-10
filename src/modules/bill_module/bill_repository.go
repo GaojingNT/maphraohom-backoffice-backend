@@ -61,6 +61,7 @@ type CreateBillInput struct {
 	Total           decimal.Decimal
 	Items           []CreateBillItemInput
 	PlatformTypeID  *int
+	Note            string
 	// Fulfillment fields, already validated/decided by the service.
 	FulfillmentType       *string
 	FulfillmentSupplierID *int
@@ -96,6 +97,7 @@ type UpdateBillInput struct {
 	Total           decimal.Decimal
 	Items           []CreateBillItemInput
 	PlatformTypeID  *int
+	Note            string
 	// Fulfillment fields, already validated/decided by the service.
 	FulfillmentType       *string
 	FulfillmentSupplierID *int
@@ -651,6 +653,7 @@ func newBill(input CreateBillInput, bookNo int, receiptNo int, customerID int) m
 		FulfillmentType:       input.FulfillmentType,
 		FulfillmentSupplierID: input.FulfillmentSupplierID,
 		SettlesSupplierPeriod: input.SettlesSupplierPeriod,
+		Note:                  input.Note,
 		Slip:                  nil,
 		CreatedBy:             input.CreatedBy,
 		ApprovalStatus:        models.BillApprovalPending,
@@ -685,6 +688,7 @@ func applyBillUpdate(bill *models.Bill, input UpdateBillInput, customerID int, n
 	bill.FulfillmentType = input.FulfillmentType
 	bill.FulfillmentSupplierID = input.FulfillmentSupplierID
 	bill.SettlesSupplierPeriod = input.SettlesSupplierPeriod
+	bill.Note = input.Note
 	bill.EditedAt = &now
 	bill.UpdatedBy = input.UpdatedBy
 }

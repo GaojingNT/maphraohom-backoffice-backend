@@ -1,6 +1,9 @@
 package models
 
-import "gorm.io/gorm"
+import (
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+)
 
 type Customer struct {
 	BaseModel
@@ -32,6 +35,10 @@ type Customer struct {
 	// appear as a fulfillment channel on receipt bills and get a monthly
 	// statement. Admin-only.
 	IsSupplier bool `json:"isSupplier" gorm:"column:is_supplier;not null;default:false;"`
+	// ShippingRate is what we pay a supplier per shipment (baht) — counted
+	// on their ฝากส่ง bills whose shipping fee isn't 0. Set per supplier in
+	// คลัง › ฝากส่ง; 0 = no shipping charge.
+	ShippingRate decimal.Decimal `json:"shippingRate" gorm:"column:shipping_rate;type:numeric(12,2);not null;default:0;"`
 
 	DeletedAt gorm.DeletedAt `json:"deletedAt,omitempty" gorm:"column:deleted_at;index;"`
 }

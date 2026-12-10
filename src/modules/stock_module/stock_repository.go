@@ -166,6 +166,7 @@ type statementBill struct {
 	CreatedAt    time.Time
 	CustomerName string
 	Total        decimal.Decimal
+	ShippingFee  decimal.Decimal
 }
 
 // StatementItems totals, per product and unit, the receipt bills a
@@ -190,7 +191,7 @@ func (r Repository) StatementItems(supplierID int, from time.Time, to time.Time)
 func (r Repository) StatementBills(supplierID int, from time.Time, to time.Time) ([]statementBill, error) {
 	rows := make([]statementBill, 0)
 	err := r.db.Raw(`
-		SELECT id, book_no, receipt_no, created_at, customer_name, total
+		SELECT id, book_no, receipt_no, created_at, customer_name, total, shipping_fee
 		FROM tbl_bills
 		WHERE deleted_at IS NULL AND approval_status = 'approved' AND type = 'receipt'
 			AND fulfillment_type = 'supplier' AND fulfillment_supplier_id = ?
@@ -200,11 +201,11 @@ func (r Repository) StatementBills(supplierID int, from time.Time, to time.Time)
 }
 
 // StatementPayments lists the live payment bills to the supplier linked to
-// period.
+// the statement key ("YYYY-MM" or "YYYY-MM-DD..YYYY-MM-DD").
 func (r Repository) StatementPayments(supplierID int, period string) ([]statementBill, error) {
 	rows := make([]statementBill, 0)
 	err := r.db.Raw(`
-		SELECT id, book_no, receipt_no, created_at, customer_name, total
+		SELECT id, book_no, receipt_no, created_at, customer_name, total, shipping_fee
 		FROM tbl_bills
 		WHERE deleted_at IS NULL AND approval_status = 'approved' AND type = 'payment'
 			AND customer_id = ? AND settles_supplier_period = ?

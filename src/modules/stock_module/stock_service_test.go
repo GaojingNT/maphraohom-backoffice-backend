@@ -89,15 +89,24 @@ func TestBuildStatement(t *testing.T) {
 		{ProductID: 28, ProductName: "เนื้อควักเบ้า", Unit: "กก", Quantity: dec("8")},
 		{ProductID: 14, ProductName: "น้ำมะพร้าว", Unit: "ขวด", Quantity: dec("10")},
 	}
-	bills := []statementBill{{ID: 1}, {ID: 2}}
-	resp := buildStatement(supplier, "2026-12", items, bills, nil)
+	supplier.ShippingRate = dec("200")
+	bills := []statementBill{{ID: 1, ShippingFee: dec("50")}, {ID: 2}, {ID: 3, ShippingFee: dec("0.01")}}
+	resp := buildStatement(supplier, "2026-12-01", "2026-12-31", "2026-12", items, bills, nil)
 	if !resp.TotalKg.Equal(dec("50")) {
 		t.Errorf("total kg = %v, want 42 + 8 (bottles excluded)", resp.TotalKg)
 	}
-	if resp.BillCount != 2 || resp.Paid || len(resp.Items) != 3 {
+	if resp.BillCount != 3 || resp.Paid || len(resp.Items) != 3 || resp.Period != "2026-12" {
 		t.Errorf("statement = %+v", resp)
 	}
-	paid := buildStatement(supplier, "2026-12", items, bills, []statementBill{{ID: 7}})
+	sh := resp.Shipping
+	if sh.WithFee != 2 || sh.WithoutFee != 1 || !sh.Amount.Equal(dec("400")) || !sh.Rate.Equal(dec("200")) {
+		t.Errorf("shipping = %+v, want 2 charged × 200 = 400, 1 free", sh)
+	}
+	ranged := buildStatement(supplier, "2026-12-05", "2026-12-20", "2026-12-05..2026-12-20", nil, nil, nil)
+	if ranged.Period != "" || ranged.SettleKey != "2026-12-05..2026-12-20" || !ranged.Shipping.Amount.IsZero() {
+		t.Errorf("range statement = %+v", ranged)
+	}
+	paid := buildStatement(supplier, "2026-12-01", "2026-12-31", "2026-12", items, bills, []statementBill{{ID: 7}})
 	if !paid.Paid || len(paid.Payments) != 1 {
 		t.Errorf("linked payment should mark the month paid: %+v", paid)
 	}
@@ -111,5 +120,41 @@ func TestParsePeriod(t *testing.T) {
 	}
 	if _, _, _, err := parsePeriod("2026-13", now); err == nil {
 		t.Error("bad month accepted")
+	}
+}
+
+func TestStatementRange(t *testing.T) {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local)
+	start, end, from, to, key, err := statementRange("", "", "", now)
+	if err != nil || key != "2026-12" || from != "2026-12-01" || to != "2026-12-31" || !end.Equal(start.AddDate(0, 1, 0)) {
+		t.Errorf("default = %v %v %q %q %q %v", start, end, from, to, key, err)
+	}
+	start, end, _, _, key, err = statementRange("2026-11", "2026-12-05", "2026-12-20", now)
+	if err != nil || key != "2026-12-05..2026-12-20" || !start.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, time.Local)) || !end.Equal(time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)) {
+		t.Errorf("range = %v %v %q %v (from/to win over period, to inclusive)", start, end, key, err)
+	}
+	if _, _, _, _, key, _ = statementRange("", "2026-02-01", "2026-02-28", now); key != "2026-02" {
+		t.Errorf("a whole month range keys as the month, got %q", key)
+	}
+	for _, bad := range [][2]string{{"2026-12-20", "2026-12-05"}, {"2026-12-01", ""}, {"2026-13-01", "2026-12-02"}, {"2025-01-01", "2026-12-31"}} {
+		if _, _, _, _, _, err := statementRange("", bad[0], bad[1], now); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+}
+
+func TestBuildBalancesBusiestFirst(t *testing.T) {
+	meat := []models.Product{
+		{BaseModel: models.BaseModel{ID: 1}, Name: "ก"},
+		{BaseModel: models.BaseModel{ID: 2}, Name: "ข"},
+		{BaseModel: models.BaseModel{ID: 3}, Name: "ค"},
+	}
+	totals := map[int]balanceRow{
+		2: {InKg: dec("10"), OutKg: dec("5")},
+		3: {InKg: dec("1"), AdjustKg: dec("-30")},
+	}
+	rows := buildBalances(meat, totals, nil)
+	if rows[0].ProductID != 3 || rows[1].ProductID != 2 || rows[2].ProductID != 1 {
+		t.Errorf("order = %d %d %d, want 3 (31 kg moved), 2 (15), 1 (0)", rows[0].ProductID, rows[1].ProductID, rows[2].ProductID)
 	}
 }

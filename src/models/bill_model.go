@@ -56,10 +56,15 @@ type Bill struct {
 	FulfillmentSupplierID *int      `json:"fulfillmentSupplierId" gorm:"column:fulfillment_supplier_id;null;index;"`
 	FulfillmentSupplier   *Customer `json:"-" gorm:"foreignKey:FulfillmentSupplierID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT;"`
 
-	// SettlesSupplierPeriod links a payment bill to the supplier month it
-	// pays for ("YYYY-MM") — the bill's counterparty (CustomerID) is the
-	// supplier. Shown as paid on that month's statement. nil otherwise.
-	SettlesSupplierPeriod *string `json:"settlesSupplierPeriod" gorm:"column:settles_supplier_period;size:7;null;"`
+	// SettlesSupplierPeriod links a payment bill to the supplier statement
+	// it pays for — a month "YYYY-MM" or a date range
+	// "YYYY-MM-DD..YYYY-MM-DD" (inclusive; a whole month is always stored
+	// as "YYYY-MM"). The bill's counterparty (CustomerID) is the supplier.
+	// Shown as paid on that statement. nil otherwise.
+	SettlesSupplierPeriod *string `json:"settlesSupplierPeriod" gorm:"column:settles_supplier_period;size:22;null;"`
+	// Note is free text printed on the bill (e.g. the supplier statement
+	// summary on a ฝากส่ง payment bill). "" = none.
+	Note string `json:"note" gorm:"column:note;size:500;not null;default:'';"`
 
 	// Line items — one bill can carry several products.
 	Items []BillItem `json:"items,omitempty" gorm:"foreignKey:BillID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`

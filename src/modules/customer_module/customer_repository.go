@@ -30,6 +30,10 @@ func (r Repository) GetCustomerPaginate(ctx context.Context, pagination *paginat
 	if ownerAttribute != 0 {
 		tx = tx.Where("created_by = ?", ownerAttribute)
 	}
+	// exclude_suppliers: the admin list shows suppliers in their own zone.
+	if exclude, _ := pagination.Attributes["exclude_suppliers"].(bool); exclude {
+		tx = tx.Where("NOT is_supplier")
+	}
 	// Search before Paginate, so totalRows/totalPages count the matches,
 	// not every customer.
 	tx = tx.Scopes(models.SearchingScope(models.CustomerSearchable(), searchAttribute, searchByAttribute))

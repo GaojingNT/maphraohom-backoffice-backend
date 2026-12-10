@@ -103,9 +103,12 @@ type (
 		// that admin isn't known — the footer then leaves the space blank).
 		// On any other bill both are null and the footer is unchanged.
 		AgentSigner *BillSignerResponse `json:"agentSigner"`
+		// Note is free text printed on the bill ("" = none).
+		Note string `json:"note"`
 		// Fulfillment (admins only — stripped for anyone else). Receipt:
 		// "stock" / "supplier" (+ the supplier) / null = not set. Payment:
-		// SettlesSupplierPeriod = the supplier month ("YYYY-MM") it pays.
+		// SettlesSupplierPeriod = the supplier statement it pays ("YYYY-MM"
+		// or "YYYY-MM-DD..YYYY-MM-DD").
 		FulfillmentType       *string              `json:"fulfillmentType"`
 		FulfillmentSupplier   *BillCounterpartyRef `json:"fulfillmentSupplier"`
 		SettlesSupplierPeriod *string              `json:"settlesSupplierPeriod"`
@@ -300,6 +303,7 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		UpdatedAt:             bill.UpdatedAt.Format("2006-01-02 15:04:05"),
 		CreatedBy:             createdBy,
 		AgentSigner:           agentSigner,
+		Note:                  bill.Note,
 		FulfillmentType:       bill.FulfillmentType,
 		FulfillmentSupplier:   makeCounterparty(bill.FulfillmentSupplier),
 		SettlesSupplierPeriod: bill.SettlesSupplierPeriod,
