@@ -44,6 +44,8 @@ const (
 	PermCustomerViewAny = "customer:view:any"
 	PermCustomerViewOwn = "customer:view:own"
 	PermCustomerCreate  = "customer:create"
+	// PermCustomerUpdate edits a customer's details (profile photo). Admins.
+	PermCustomerUpdate = "customer:update"
 
 	PermReportView = "report:view"
 
@@ -81,7 +83,7 @@ var AllPermissions = []string{
 	PermBillViewAny, PermBillViewOwn, PermBillCreate,
 	PermBillUpdateAny, PermBillUpdateOwn, PermBillDeleteAny, PermBillDeleteOwn,
 	PermBillViewDeleted, PermBillStoreUpdate, PermBillPlatformEdit, PermBillTypeUpdate, PermBillCreatorFilt,
-	PermCustomerViewAny, PermCustomerViewOwn, PermCustomerCreate,
+	PermCustomerViewAny, PermCustomerViewOwn, PermCustomerCreate, PermCustomerUpdate,
 	PermReportView,
 	PermDashboardViewAny, PermDashboardViewOwn, PermTargetManage, PermTargetViewOwn,
 	PermStoreManage, PermPlatformManage,
@@ -138,4 +140,5 @@ var MenuSeeds = []MenuSeed{
 	{KeyName: "settings.platform", Parent: "settings", Label: "ช่องทางการขาย", Icon: "share", UrlPath: "/admin/platform", SortOrder: 30, Roles: []string{RoleAdmin}},
 	{KeyName: "settings.agents", Parent: "settings", Label: "จัดการตัวแทน", Icon: "users", UrlPath: "/admin/agents", SortOrder: 40, Roles: []string{RoleAdmin}},
 	{KeyName: "settings.products", Parent: "settings", Label: "จัดการสินค้า", Icon: "package", UrlPath: "/admin/products", SortOrder: 50, Roles: []string{RoleAdmin}},
+	{KeyName: "settings.customers", Parent: "settings", Label: "จัดการลูกค้า", Icon: "users", UrlPath: "/admin/customers", SortOrder: 60, Roles: []string{RoleAdmin}},
 }

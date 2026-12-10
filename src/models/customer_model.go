@@ -9,6 +9,10 @@ type Customer struct {
 	Name  string `json:"name" gorm:"column:name;size:255;not null;"`
 	Phone string `json:"phone" gorm:"column:phone;size:50;"`
 
+	// Image is the storage key of the customer's profile photo ("" = none),
+	// set by admins (customer:update) via PUT /customers/:id/image.
+	Image string `json:"image" gorm:"column:image;size:500;not null;default:'';"`
+
 	// A customer can have many addresses; CustomerAddress.IsDefault marks
 	// the one used to prefill new bills. Bill.CustomerAddress holds an
 	// independent snapshot taken at issue time — it is not linked here.
