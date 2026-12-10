@@ -150,6 +150,7 @@ func AutoMigrate(dbConn *gorm.DB) {
 		models.AgentTarget{},
 		models.StockMovement{},
 		models.BillApprovalEvent{},
+		models.AgentAgreement{},
 	); err != nil {
 		log.Fatal(err)
 	}

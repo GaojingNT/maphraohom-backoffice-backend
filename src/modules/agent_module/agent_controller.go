@@ -75,9 +75,19 @@ func (c Controller) GetAgents(f *fiber.Ctx) error {
 	if err != nil {
 		return dbError(f, err)
 	}
+	ids := make([]int, 0, len(agents))
+	for _, agent := range agents {
+		ids = append(ids, agent.ID)
+	}
+	statuses, err := models.AgreementStatuses(c.m.db, ids)
+	if err != nil {
+		return dbError(f, err)
+	}
 	out := make([]AgentResponse, 0, len(agents))
 	for _, agent := range agents {
-		out = append(out, makeAgentResponse(agent, false))
+		resp := makeAgentResponse(agent, false)
+		resp.AgreementStatus = statuses[agent.ID]
+		out = append(out, resp)
 	}
 	return f.JSON(out)
 }
@@ -100,7 +110,13 @@ func (c Controller) GetAgent(f *fiber.Ctx) error {
 		}
 		return dbError(f, err)
 	}
-	return f.JSON(makeAgentResponse(agent, true))
+	statuses, err := models.AgreementStatuses(c.m.db, []int{agent.ID})
+	if err != nil {
+		return dbError(f, err)
+	}
+	resp := makeAgentResponse(agent, true)
+	resp.AgreementStatus = statuses[agent.ID]
+	return f.JSON(resp)
 }
 
 // CreateAgent creates an agent account bound to one store.

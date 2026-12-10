@@ -10,6 +10,9 @@ var (
 	ErrInternalServerError            = eris.New("internal server error")
 	ErrUnauthorized                   = eris.New("unauthorized")
 	ErrForbidden                      = eris.New("forbidden")
+	ErrAgreementRequired              = eris.New("the agent agreement must be accepted first")
+	ErrAgreementAlreadySigned         = eris.New("the current agent agreement is already signed")
+	ErrAgreementNotSigned             = eris.New("no signed agent agreement to act on")
 	ErrNotFound                       = eris.New("not found")
 	ErrTypeConversionFailed           = eris.New("type conversion failed")
 	ErrInvalidRequestBody             = eris.New("invalid request body")
@@ -77,8 +80,13 @@ var (
 	CurrentPasswordIncorrectResponseError  = &ErrorResponse{Code: "A-3004", Message: "current password is incorrect"}
 	PasswordConfirmMismatchResponseError   = &ErrorResponse{Code: "A-3005", Message: "new password and confirmation do not match"}
 	// token error response messages
-	UnauthorizedResponseError            = &ErrorResponse{Code: "T-1001", Message: "unauthorized"}
-	ForbiddenResponseError               = &ErrorResponse{Code: "T-1002", Message: "forbidden"}
+	UnauthorizedResponseError = &ErrorResponse{Code: "T-1001", Message: "unauthorized"}
+	ForbiddenResponseError    = &ErrorResponse{Code: "T-1002", Message: "forbidden"}
+	// AgreementRequiredResponseError: the agent must accept the agreement
+	// (GET /me/agreement) before any other request goes through.
+	AgreementRequiredResponseError       = &ErrorResponse{Code: "AGR-1001", Message: "the agent agreement must be accepted first"}
+	AgreementAlreadySignedResponseError  = &ErrorResponse{Code: "AGR-1002", Message: "the current agent agreement is already signed"}
+	AgreementNotSignedResponseError      = &ErrorResponse{Code: "AGR-1003", Message: "no signed agent agreement to act on"}
 	InvalidTokenResponseError            = &ErrorResponse{Code: "T-2003", Message: "invalid token"}
 	InvalidRequestParameterResponseError = &ErrorResponse{Code: "T-2004", Message: "invalid request parameter"}
 	InvalidUserDataResponseError         = &ErrorResponse{Code: "T-2005", Message: "invalid user data"}

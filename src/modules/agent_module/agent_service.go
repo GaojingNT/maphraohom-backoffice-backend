@@ -123,6 +123,8 @@ func makeAgentResponse(agent models.User, withIdentity bool) AgentResponse {
 		Address:   agent.Address,
 		Avatar:    avatarURL(agent.Avatar),
 		IsActive:  agent.IsActive,
+
+		AgreementStatus: models.AgreementNone,
 	}
 	if withIdentity {
 		resp.NationalID = agent.NationalID

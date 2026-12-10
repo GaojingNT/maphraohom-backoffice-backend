@@ -38,6 +38,11 @@ func (c Controller) GetFile(f *fiber.Ctx) error {
 	if key == "" || strings.Contains(key, "..") {
 		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter)
 	}
+	// Agent agreement documents (ID card, bank book) are private: only
+	// GET /api/v1/agreement-files/* serves them, to their owner or an admin.
+	if strings.HasPrefix(strings.TrimLeft(key, "/"), "agreements/") {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, exception.ErrRecordNotFound)
+	}
 
 	file, err := c.fileService().GetFile(ctx, key)
 	if err != nil {

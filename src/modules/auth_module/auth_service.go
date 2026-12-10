@@ -5,6 +5,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"maphraohom.app/maphraohom-backoffice/pkg/database"
+	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/auth_module/dtos"
 	"maphraohom.app/maphraohom-backoffice/src/modules/auth_module/responses"
 )
@@ -48,7 +50,19 @@ func (s Service) GetProfile(ctx context.Context, id int) (*responses.GetProfileR
 		return nil, err
 	}
 
+	response := new(responses.GetProfileResponse).Make(user)
+	role := ""
+	if user.Role != nil {
+		role = user.Role.Name
+	}
+	required, err := models.AgreementRequired(database.CurrentDatabase(), user.ID, role)
+	if err != nil {
+		s.tracer.TraceEnd(childSpan)
+		return nil, err
+	}
+	response.AgreementRequired = required
+
 	s.tracer.TraceEnd(childSpan)
 
-	return new(responses.GetProfileResponse).Make(user), nil
+	return response, nil
 }

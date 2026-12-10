@@ -57,6 +57,9 @@ type AgentResponse struct {
 	// CreatedBy is the admin who created the agent (null for agents created
 	// before this was recorded).
 	CreatedBy *AgentCreatorRef `json:"createdBy"`
+	// AgreementStatus is the agent agreement state: none, signed, verified,
+	// reopened or outdated (signed an older version).
+	AgreementStatus string `json:"agreementStatus"`
 }
 
 // AgentStoreRef is the store an agent issues bills for.

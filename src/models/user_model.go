@@ -33,6 +33,26 @@ type User struct {
 	NationalID string `json:"-" gorm:"column:national_id;size:13;"`
 	Avatar     string `json:"-" gorm:"column:avatar;size:255;"`
 
+	// Onboarding details an agent fills in on first sign-in (the agreement
+	// form — see AgentAgreement). These are the person's CURRENT details,
+	// the one place the app reads them from; each signed agreement keeps its
+	// own frozen snapshot for the PDF. All sensitive: json:"-", returned
+	// only to the user themselves and to admins.
+	Nickname          string `json:"-" gorm:"column:nickname;size:100;not null;default:'';"`
+	BirthDate         string `json:"-" gorm:"column:birth_date;size:10;not null;default:'';"` // YYYY-MM-DD (ค.ศ.)
+	LineID            string `json:"-" gorm:"column:line_id;size:100;not null;default:'';"`
+	EmergencyName     string `json:"-" gorm:"column:emergency_name;size:200;not null;default:'';"`
+	EmergencyRelation string `json:"-" gorm:"column:emergency_relation;size:100;not null;default:'';"`
+	EmergencyPhone    string `json:"-" gorm:"column:emergency_phone;size:30;not null;default:'';"`
+	BankName          string `json:"-" gorm:"column:bank_name;size:100;not null;default:'';"`
+	BankBranch        string `json:"-" gorm:"column:bank_branch;size:150;not null;default:'';"`
+	BankAccountNo     string `json:"-" gorm:"column:bank_account_no;size:20;not null;default:'';"` // digits only
+	BankAccountName   string `json:"-" gorm:"column:bank_account_name;size:200;not null;default:'';"`
+	// Private object keys under agreements/<userID>/ — served only through
+	// GET /api/v1/agreement-files/*, never the public files proxy.
+	BankBookImage string `json:"-" gorm:"column:bank_book_image;size:255;not null;default:'';"`
+	IDCardImage   string `json:"-" gorm:"column:id_card_image;size:255;not null;default:'';"`
+
 	// CreatedByID is the admin who created this user (set when an agent is
 	// created). On an agent's receipts they are the authorised signatory.
 	//
