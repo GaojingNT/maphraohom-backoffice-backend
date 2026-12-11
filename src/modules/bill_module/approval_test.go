@@ -80,7 +80,7 @@ func TestBuildApprovalMail(t *testing.T) {
 	bill.ID = 42
 
 	m := buildApprovalMail(bill, false, "https://app.example.test/")
-	if !strings.Contains(m.Subject, "สมชาย ใจดี") || !strings.Contains(m.Subject, "฿1260.00") || !strings.Contains(m.Subject, "บิลใหม่") {
+	if !strings.Contains(m.Subject, "สมชาย ใจดี") || !strings.Contains(m.Subject, "฿1,260.00") || !strings.Contains(m.Subject, "บิลใหม่") {
 		t.Errorf("subject = %q", m.Subject)
 	}
 	if strings.Contains(m.HTML, "<script>") || !strings.Contains(m.HTML, "&lt;script&gt;") {

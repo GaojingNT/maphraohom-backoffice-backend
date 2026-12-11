@@ -590,10 +590,10 @@ func selectCreatorForReceipt(db *gorm.DB) *gorm.DB {
 	return db.Unscoped().Select("id", "first_name", "last_name", "signature", "role_id", "created_by")
 }
 
-// selectCustomerName is a customer's id and name (unscoped — a bill keeps
+// selectCustomerName is a customer's id, name and shop/branch (unscoped — a bill keeps
 // showing its supplier after that customer is removed).
 func selectCustomerName(db *gorm.DB) *gorm.DB {
-	return db.Unscoped().Select("id", "name")
+	return db.Unscoped().Select("id", "name", "shop_branch")
 }
 
 // selectCustomerImage is the linked customer's photo key (unscoped, like

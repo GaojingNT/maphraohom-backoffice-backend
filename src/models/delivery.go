@@ -44,8 +44,8 @@ type BillDeliveryEvent struct {
 // date that's already set.
 type DeliverySettings struct {
 	ID int `json:"id" gorm:"column:id;primaryKey;autoIncrement:false;"`
-	// Cutoff times "HH:MM", Bangkok. Supplier: decides the ship date.
-	// Stock: only the date proposed to the admin.
+	// Cutoff times "HH:MM", Bangkok: they give the ship date proposed
+	// to the admin, who may pick another.
 	SupplierCutoff string `json:"supplierCutoff" gorm:"column:supplier_cutoff;size:5;not null;"`
 	StockCutoff    string `json:"stockCutoff" gorm:"column:stock_cutoff;size:5;not null;"`
 	// ClosedWeekdays are the weekly closed days, comma-separated, 0 = Sunday.

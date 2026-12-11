@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"maphraohom.app/maphraohom-backoffice/src/delivery"
+	"maphraohom.app/maphraohom-backoffice/src/mailer"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/bill_module/dtos"
 )
@@ -20,7 +21,9 @@ func TestPickShipDate(t *testing.T) {
 		want, errTag  string
 	}{
 		{"supplier follows the cutoff", models.FulfillmentSupplier, nil, "2026-12-12", ""},
-		{"supplier ignores a picked date", models.FulfillmentSupplier, textPtr("2026-12-20"), "2026-12-12", ""},
+		{"supplier today after the cutoff", models.FulfillmentSupplier, textPtr("2026-12-11"), "2026-12-11", ""},
+		{"supplier on a later day", models.FulfillmentSupplier, textPtr("2026-12-20"), "2026-12-20", ""},
+		{"supplier in the past", models.FulfillmentSupplier, textPtr("2026-12-10"), "", "gte=today"},
 		{"stock default is the proposal", models.FulfillmentStock, nil, "2026-12-12", ""},
 		{"stock today after the cutoff", models.FulfillmentStock, textPtr("2026-12-11"), "2026-12-11", ""},
 		{"stock on a closed day", models.FulfillmentStock, textPtr("2026-12-13"), "2026-12-13", ""},
@@ -58,7 +61,7 @@ func TestBuildDeliveryMail(t *testing.T) {
 	bill := models.Bill{CustomerName: "<b>ร้าน</b>", BookNo: 2, ReceiptNo: 7, DeliveryNote: "รถ<เสีย>", ShipDate: &day,
 		DeliveryStatus: textPtr(models.DeliveryWaiting), FulfillmentType: &channel, FulfillmentSupplier: &models.Customer{Name: "เจ๊ดัก"}}
 	mail := buildDeliveryMail(bill, "https://app.test/")
-	for _, want := range []string{"เลื่อนวันส่ง", "วันจันทร์ที่ 14 ธ.ค. 2569", "&lt;b&gt;ร้าน", "รถ&lt;เสีย&gt;"} {
+	for _, want := range []string{"แจ้งเปลี่ยนวันส่ง", "วันจันทร์ที่ 14 ธ.ค. 2569", "&lt;b&gt;ร้าน", "รถ&lt;เสีย&gt;"} {
 		if !strings.Contains(mail.Subject+mail.HTML, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -68,7 +71,7 @@ func TestBuildDeliveryMail(t *testing.T) {
 	if !strings.Contains(failed.Text, "ไม่สำเร็จ") || strings.Contains(failed.Text, "14 ธ.ค.") {
 		t.Errorf("failed mail: %s", failed.Text)
 	}
-	for _, m := range []approvalMail{mail, failed} {
+	for _, m := range []mailer.Message{mail, failed} {
 		for _, leak := range []string{"เจ๊ดัก", "ฝากส่ง", "คลัง"} {
 			if strings.Contains(m.Subject+m.HTML+m.Text, leak) {
 				t.Errorf("mail leaks the channel: %q", leak)

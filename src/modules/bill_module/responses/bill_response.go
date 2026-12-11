@@ -178,6 +178,8 @@ type (
 	BillCounterpartyRef struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
+		// ShopBranch is the customer's ชื่อร้าน-สาขา ("" = none).
+		ShopBranch string `json:"shopBranch"`
 	}
 
 	// BillSignerResponse is a name and a ready-to-use signature image URL
@@ -434,5 +436,5 @@ func makeCounterparty(c *models.Customer) *BillCounterpartyRef {
 	if c == nil {
 		return nil
 	}
-	return &BillCounterpartyRef{ID: c.ID, Name: c.Name}
+	return &BillCounterpartyRef{ID: c.ID, Name: c.Name, ShopBranch: c.ShopBranch}
 }
