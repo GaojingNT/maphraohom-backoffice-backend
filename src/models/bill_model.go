@@ -91,6 +91,17 @@ type Bill struct {
 	Approver       *User               `json:"-" gorm:"foreignKey:ApprovedBy;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;"`
 	ApprovalEvents []BillApprovalEvent `json:"-" gorm:"foreignKey:BillID;references:ID;"`
 
+	// Delivery round of a receipt bill, set when it's approved (see
+	// models.Delivery*). All nil for a bill that isn't tracked — including
+	// every bill approved before this existed. ShipDate is a calendar date.
+	// DeliveryNote is the reason of the latest postponement or failure.
+	// Changed only through the delivery endpoints, never by PUT /bills/:id.
+	DeliveryStatus *string             `json:"deliveryStatus" gorm:"column:delivery_status;size:20;null;"`
+	ShipDate       *time.Time          `json:"shipDate" gorm:"column:ship_date;type:date;null;index;"`
+	DeliveryNote   string              `json:"deliveryNote" gorm:"column:delivery_note;size:500;not null;default:'';"`
+	ShippedAt      *time.Time          `json:"shippedAt" gorm:"column:shipped_at;null;"`
+	DeliveryEvents []BillDeliveryEvent `json:"-" gorm:"foreignKey:BillID;references:ID;"`
+
 	// Snapshots taken at the time the bill was issued — intentionally not
 	// kept in sync with Customer, since old bills must keep the values
 	// that were valid when they were issued. "Customer" here really means

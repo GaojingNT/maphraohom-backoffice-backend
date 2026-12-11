@@ -88,6 +88,9 @@ type DecideBillInput struct {
 	// Fulfillment is applied on approve of a receipt bill (already
 	// validated by checkFulfillment).
 	Fulfillment dtos.Fulfillment
+	// ShipDate is the delivery day of an approved receipt bill (see
+	// Service.shipDateFor); nil otherwise.
+	ShipDate *time.Time
 }
 
 // DecideBill applies an admin decision under the bill's row lock: approving
@@ -129,6 +132,13 @@ func (r Repository) DecideBill(ctx context.Context, in DecideBillInput) (models.
 			if bill.Type == models.BillTypeReceipt {
 				updates["fulfillment_type"] = in.Fulfillment.FulfillmentType
 				updates["fulfillment_supplier_id"] = in.Fulfillment.FulfillmentSupplierID
+				if in.ShipDate != nil {
+					updates["delivery_status"] = models.DeliveryWaiting
+					updates["ship_date"] = in.ShipDate
+					if err := addScheduledEvent(tx, bill.ID, in.ShipDate, in.ActorID); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if err := tx.Model(&models.Bill{}).Where("id = ?", bill.ID).Updates(updates).Error; err != nil {
@@ -203,6 +213,7 @@ func (s Service) DecideBill(ctx context.Context, id int, decision string, dto *d
 	note, fieldErrors := validateDecisionNote(decision, dto.Note)
 
 	fulfillment := dto.Fulfillment
+	var shipDate *time.Time
 	if decision == DecisionApprove {
 		current, err := s.billRepository().GetBillByID(ctx, id, nil, false)
 		if err != nil {
@@ -214,6 +225,11 @@ func (s Service) DecideBill(ctx context.Context, id int, decision string, dto *d
 				return nil, nil, err
 			}
 			fieldErrors = append(fieldErrors, errs...)
+			if len(fieldErrors) == 0 {
+				if shipDate, fieldErrors, err = s.shipDateFor(ctx, fulfillment, time.Now()); err != nil {
+					return nil, nil, err
+				}
+			}
 		}
 	}
 	if len(fieldErrors) > 0 {
@@ -227,6 +243,7 @@ func (s Service) DecideBill(ctx context.Context, id int, decision string, dto *d
 		Note:        note,
 		ActorID:     &actor,
 		Fulfillment: fulfillment,
+		ShipDate:    shipDate,
 	})
 	if err != nil {
 		return nil, nil, err

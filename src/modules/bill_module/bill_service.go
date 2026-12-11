@@ -246,6 +246,18 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 		return nil, fieldErrors, nil
 	}
 
+	// Issued by an approver = approved now, so it joins a delivery round.
+	approved := a.Can(models.PermBillApprove)
+	var shipDate *time.Time
+	if approved && billType == models.BillTypeReceipt {
+		if shipDate, fieldErrors, err = s.shipDateFor(ctx, dto.Fulfillment, time.Now()); err != nil {
+			return nil, nil, err
+		}
+		if len(fieldErrors) > 0 {
+			return nil, fieldErrors, nil
+		}
+	}
+
 	bill, err := s.billRepository().CreateBill(ctx, CreateBillInput{
 		FulfillmentType:       dto.FulfillmentType,
 		FulfillmentSupplierID: dto.FulfillmentSupplierID,
@@ -266,7 +278,8 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 		PlatformTypeID:        dto.PlatformTypeID,
 		CreatedAt:             dto.CreatedAt,
 		CreatedBy:             &createdBy,
-		Approved:              a.Can(models.PermBillApprove),
+		Approved:              approved,
+		ShipDate:              shipDate,
 	})
 	if err != nil {
 		return nil, nil, err

@@ -80,6 +80,9 @@ type CreateBillInput struct {
 	// book/receipt number now. Otherwise it waits (pending, 0/0) and gets
 	// a "submitted" history entry.
 	Approved bool
+	// ShipDate is the delivery day of an approved receipt bill (nil = not
+	// tracked: a payment bill or one still waiting for approval).
+	ShipDate *time.Time
 }
 
 // UpdateBillInput carries the already-validated fields for replacing a
@@ -574,7 +577,9 @@ func preloadBillDetail(db *gorm.DB) *gorm.DB {
 		Preload("Deleter", selectUserName).
 		Preload("Approver", selectUserName).
 		Preload("ApprovalEvents", func(db *gorm.DB) *gorm.DB { return db.Order("id") }).
-		Preload("ApprovalEvents.Actor", selectUserName)
+		Preload("ApprovalEvents.Actor", selectUserName).
+		Preload("DeliveryEvents", func(db *gorm.DB) *gorm.DB { return db.Order("id") }).
+		Preload("DeliveryEvents.Actor", selectUserName)
 }
 
 // selectCreatorForReceipt loads what the receipt footer needs from the
@@ -668,6 +673,11 @@ func newBill(input CreateBillInput, bookNo int, receiptNo int, customerID int) m
 		bill.ApprovalStatus = models.BillApprovalApproved
 		bill.ApprovedAt = &now
 		bill.ApprovedBy = input.CreatedBy
+		if input.ShipDate != nil {
+			waiting := models.DeliveryWaiting
+			bill.DeliveryStatus = &waiting
+			bill.ShipDate = input.ShipDate
+		}
 	}
 	// A caller-supplied CreatedAt back-/post-dates the bill — GORM only
 	// auto-fills CreatedAt when it's still the zero value, so setting it
@@ -808,6 +818,12 @@ func (r Repository) CreateBill(ctx context.Context, input CreateBillInput) (mode
 					}
 				}
 
+				if bill.ShipDate != nil {
+					if txErr := addScheduledEvent(tx, bill.ID, bill.ShipDate, input.CreatedBy); txErr != nil {
+						return txErr
+					}
+				}
+
 				for i := range billItems {
 					billItems[i].BillID = bill.ID
 				}
@@ -934,8 +950,9 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 
 				// The slip columns are owned by the slip endpoints — omit
 				// them so a concurrent slip change isn't overwritten with
-				// the values loaded above.
-				if txErr := tx.Omit("slip", "slip_uploaded_at", "Slips", "PlatformType", "Creator", "Deleter", "FulfillmentSupplier", "Approver", "ApprovalEvents").Save(&bill).Error; txErr != nil {
+				// the values loaded above. Same for the delivery columns
+				// (see delivery_module).
+				if txErr := tx.Omit("slip", "slip_uploaded_at", "delivery_status", "ship_date", "delivery_note", "shipped_at", "DeliveryEvents", "Slips", "PlatformType", "Creator", "Deleter", "FulfillmentSupplier", "Approver", "ApprovalEvents").Save(&bill).Error; txErr != nil {
 					return txErr
 				}
 
