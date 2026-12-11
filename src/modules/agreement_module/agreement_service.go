@@ -292,17 +292,22 @@ func (s Service) adminRecipients(agentID int) ([]models.User, error) {
 	return out, nil
 }
 
-// notifyAdmins emails the admins (in the background) that agentID signed.
-func (s Service) notifyAdmins(agentID int, frontendURL string) {
+// notifySigned emails, in the background, the agent who signed (a welcome
+// with the app link) and the admins (there are documents to check). The
+// agent goes first — they are on the "done" screen waiting for it — and a
+// failure on one side never stops the other.
+func (s Service) notifySigned(agentID int, frontendURL string) {
 	go func() {
-		recipients, err := s.adminRecipients(agentID)
-		if err != nil {
-			s.log.Error(fmt.Sprintf("[Agreement] recipients for agent %d: %v", agentID, err))
-			return
-		}
 		var agent models.User
 		if err := s.db.First(&agent, agentID).Error; err != nil {
 			s.log.Error(fmt.Sprintf("[Agreement] load agent %d: %v", agentID, err))
+			return
+		}
+		s.sendMail(agentID, []models.User{agent}, buildWelcomeMail(agent, frontendURL))
+
+		recipients, err := s.adminRecipients(agentID)
+		if err != nil {
+			s.log.Error(fmt.Sprintf("[Agreement] recipients for agent %d: %v", agentID, err))
 			return
 		}
 		s.sendMail(agentID, recipients, buildSignedMail(agent, frontendURL))

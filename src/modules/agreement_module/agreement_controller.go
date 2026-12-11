@@ -113,7 +113,7 @@ func (c Controller) SubmitAgreement(f *fiber.Ctx) error {
 	if _, err := svc.Submit(a.UserID, a.Role, dto, ip, forwardedFor, f.Get(fiber.HeaderUserAgent), now); err != nil {
 		return writeError(f, err)
 	}
-	svc.notifyAdmins(a.UserID, config.Global.App.AppFrontendUrl)
+	svc.notifySigned(a.UserID, config.Global.App.AppFrontendUrl)
 	resp, err := svc.MyAgreement(a.UserID, a.Role)
 	if err != nil {
 		return writeError(f, err)
