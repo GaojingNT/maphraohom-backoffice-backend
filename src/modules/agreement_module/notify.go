@@ -59,6 +59,42 @@ func buildWelcomeMail(agent models.User, frontendURL string) mailer.Message {
 	})
 }
 
+// buildVerifiedMail tells the agent that an admin has checked their
+// documents. No ID or bank numbers. Pure, so it is unit-tested.
+func buildVerifiedMail(agent models.User, frontendURL string) mailer.Message {
+	return mailer.Render(mailer.Content{
+		Subject:  "[มะพร้าวหอม] เอกสารของท่านผ่านการตรวจแล้ว",
+		Tone:     mailer.ToneSuccess,
+		Status:   "ตรวจเอกสารแล้ว",
+		Title:    "เอกสารผ่านการตรวจเรียบร้อยแล้ว",
+		Greeting: "เรียน คุณ" + agentName(agent),
+		Intro:    "ผู้ดูแลตรวจข้อมูลและเอกสารประกอบข้อตกลงการทำงานของท่านเรียบร้อยแล้ว",
+		Closing:  []string{"ท่านไม่ต้องดำเนินการใดเพิ่มเติม และใช้งานระบบได้ตามปกติ"},
+
+		LinkLabel: "เข้าใช้งานระบบ",
+		Link:      mailer.Link(frontendURL, ""),
+	})
+}
+
+// buildReopenedMail tells the agent that an admin asked them to fill in the
+// agreement again, with the reason when one was given — until they do, the
+// app only shows them that form. Pure, so it is unit-tested.
+func buildReopenedMail(agent models.User, note, frontendURL string) mailer.Message {
+	return mailer.Render(mailer.Content{
+		Subject:  "[มะพร้าวหอม] กรุณากรอกข้อมูลข้อตกลงการทำงานใหม่",
+		Tone:     mailer.ToneWarning,
+		Status:   "ต้องกรอกใหม่",
+		Title:    "กรุณากรอกข้อมูลข้อตกลงการทำงานใหม่",
+		Greeting: "เรียน คุณ" + agentName(agent),
+		Intro:    "ผู้ดูแลตรวจข้อตกลงการทำงานของท่านแล้ว และขอให้ท่านกรอกข้อมูลและยืนยันข้อตกลงอีกครั้ง",
+		Reason:   note,
+		Closing:  []string{"ท่านจะใช้งานส่วนอื่นของระบบได้อีกครั้งเมื่อกรอกข้อมูลและยืนยันข้อตกลงเรียบร้อยแล้ว"},
+
+		LinkLabel: "กรอกข้อมูลใหม่",
+		Link:      mailer.Link(frontendURL, "/agreement"),
+	})
+}
+
 // sendMail sends msg to each recipient. Without SMTP settings it only logs.
 func (s Service) sendMail(agentID int, recipients []models.User, msg mailer.Message) {
 	if len(recipients) == 0 {
