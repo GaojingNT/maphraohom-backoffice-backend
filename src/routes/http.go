@@ -21,6 +21,7 @@ import (
 	"maphraohom.app/maphraohom-backoffice/src/modules/auth_module"
 	"maphraohom.app/maphraohom-backoffice/src/modules/bill_module"
 	"maphraohom.app/maphraohom-backoffice/src/modules/customer_module"
+	"maphraohom.app/maphraohom-backoffice/src/modules/delivery_module"
 	"maphraohom.app/maphraohom-backoffice/src/modules/file_module"
 	"maphraohom.app/maphraohom-backoffice/src/modules/healthcheck_module"
 	"maphraohom.app/maphraohom-backoffice/src/modules/platform_type_module"
@@ -87,5 +88,6 @@ func HTTPRoutes(s *http_server.HttpServer) {
 	agent_module.NewModule().Routes(api, middleware)
 	agreement_module.NewModule().Routes(api, middleware)
 	stock_module.NewModule().Routes(api, middleware)
+	delivery_module.NewModule().Routes(api, middleware)
 	file_module.NewModule().Routes(api, middleware)
 }

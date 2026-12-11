@@ -115,6 +115,11 @@ func buildDecisionMail(bill models.Bill, decision, note, frontendURL string) app
 		numberHTML = "<br>" + number
 		numberText = "\n" + number
 	}
+	if decision == DecisionApprove && bill.ShipDate != nil {
+		ship := "กำหนดส่ง: " + thaiDay(*bill.ShipDate)
+		numberHTML += "<br>" + ship
+		numberText += "\n" + ship
+	}
 	var noteHTML, noteText string
 	if strings.TrimSpace(note) != "" {
 		noteHTML = fmt.Sprintf(`<p style="padding:8px 12px;background:%s;border-left:3px solid %s">เหตุผล: %s</p>`, bg, accent, html.EscapeString(note))

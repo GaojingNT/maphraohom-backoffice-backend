@@ -75,6 +75,9 @@ const (
 	// Approve, return or reject agents' bills; bills issued by a user with
 	// this are approved straight away. Admin-only.
 	PermBillApprove = "bill:approve"
+	// PermDeliveryManage runs the delivery rounds: each day's list, marking
+	// bills shipped, moving ship dates, and the cutoff settings. Admins.
+	PermDeliveryManage = "delivery:manage"
 )
 
 // AllPermissions is every permission the app checks — the admin role gets
@@ -89,7 +92,7 @@ var AllPermissions = []string{
 	PermStoreManage, PermPlatformManage,
 	PermUserView, PermUserCreate, PermUserUpdate, PermUserDelete,
 	PermProfileUpdate, PermProfileIdentity, PermProductManage,
-	PermStockManage, PermBillFulfillment, PermBillApprove,
+	PermStockManage, PermBillFulfillment, PermBillApprove, PermDeliveryManage,
 }
 
 // AgentPermissions is what a newly seeded agent role gets.

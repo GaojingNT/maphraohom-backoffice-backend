@@ -1,0 +1,2 @@
+-- No-op: dropping these would lose ship dates and the delivery history.
+-- Drop by hand only after backing up.

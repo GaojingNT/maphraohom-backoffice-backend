@@ -43,6 +43,13 @@ type (
 		// bookNo/receiptNo are 0 until approved.
 		ApprovalStatus string `json:"approvalStatus"`
 		ApprovalNote   string `json:"approvalNote"`
+		// Delivery (receipt bills approved since delivery rounds exist, else
+		// null): waiting / shipped / failed, the ship date "YYYY-MM-DD" and
+		// the latest postponement/failure reason. Shown to agents too —
+		// unlike the channel.
+		DeliveryStatus *string `json:"deliveryStatus"`
+		ShipDate       *string `json:"shipDate"`
+		DeliveryNote   string  `json:"deliveryNote"`
 	}
 
 	// BillItemDetail is one line item within BillDetailResponse.
@@ -131,6 +138,24 @@ type (
 		ApprovedAt      *time.Time                  `json:"approvedAt"`
 		ApprovedBy      *BillCreatorResponse        `json:"approvedBy"`
 		ApprovalHistory []BillApprovalEventResponse `json:"approvalHistory"`
+		// Delivery — see BillListItem; ShippedAt is null unless shipped,
+		// DeliveryHistory is every step, oldest first.
+		DeliveryStatus  *string                     `json:"deliveryStatus"`
+		ShipDate        *string                     `json:"shipDate"`
+		DeliveryNote    string                      `json:"deliveryNote"`
+		ShippedAt       *time.Time                  `json:"shippedAt"`
+		DeliveryHistory []BillDeliveryEventResponse `json:"deliveryHistory"`
+	}
+
+	// BillDeliveryEventResponse is one step of a bill's delivery history:
+	// scheduled / shipped / reopened / rescheduled / failed.
+	BillDeliveryEventResponse struct {
+		Action    string               `json:"action"`
+		FromDate  *string              `json:"fromDate"`
+		ToDate    *string              `json:"toDate"`
+		Note      string               `json:"note"`
+		Actor     *BillCreatorResponse `json:"actor"`
+		CreatedAt time.Time            `json:"createdAt"`
 	}
 
 	// BillApprovalEventResponse is one step of a bill's approval history:
@@ -218,6 +243,9 @@ func (BillListItem) Collection(bills []models.Bill) []BillListItem {
 			FulfillmentSupplier: makeCounterparty(bill.FulfillmentSupplier),
 			ApprovalStatus:      bill.ApprovalStatus,
 			ApprovalNote:        bill.ApprovalNote,
+			DeliveryStatus:      bill.DeliveryStatus,
+			ShipDate:            FormatDay(bill.ShipDate),
+			DeliveryNote:        bill.DeliveryNote,
 		})
 	}
 	return items
@@ -281,6 +309,18 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		})
 	}
 
+	deliveryHistory := make([]BillDeliveryEventResponse, 0, len(bill.DeliveryEvents))
+	for _, e := range bill.DeliveryEvents {
+		deliveryHistory = append(deliveryHistory, BillDeliveryEventResponse{
+			Action:    e.Action,
+			FromDate:  FormatDay(e.FromDate),
+			ToDate:    FormatDay(e.ToDate),
+			Note:      e.Note,
+			Actor:     makeUserName(e.Actor),
+			CreatedAt: e.CreatedAt,
+		})
+	}
+
 	return &BillDetailResponse{
 		ID:                    bill.ID,
 		Type:                  bill.Type,
@@ -328,7 +368,22 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		ApprovedAt:      bill.ApprovedAt,
 		ApprovedBy:      makeUserName(bill.Approver),
 		ApprovalHistory: history,
+
+		DeliveryStatus:  bill.DeliveryStatus,
+		ShipDate:        FormatDay(bill.ShipDate),
+		DeliveryNote:    bill.DeliveryNote,
+		ShippedAt:       bill.ShippedAt,
+		DeliveryHistory: deliveryHistory,
 	}
+}
+
+// FormatDay is a calendar date as "YYYY-MM-DD", or nil.
+func FormatDay(day *time.Time) *string {
+	if day == nil {
+		return nil
+	}
+	v := day.Format(time.DateOnly)
+	return &v
 }
 
 // makeUserName is a user's id and name only, or nil when unknown.
