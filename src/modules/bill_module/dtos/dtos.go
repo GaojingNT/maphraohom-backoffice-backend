@@ -96,10 +96,10 @@ type Fulfillment struct {
 	FulfillmentType       *string `json:"fulfillmentType,omitempty"`
 	FulfillmentSupplierID *int    `json:"fulfillmentSupplierId,omitempty"`
 	SettlesSupplierPeriod *string `json:"settlesSupplierPeriod,omitempty"`
-	// ShipDate ("YYYY-MM-DD", today or later) is the day a "stock" receipt
+	// ShipDate ("YYYY-MM-DD", today or later) is the day a receipt
 	// bill ships, chosen when it's approved (POST .../approve) or created by
 	// an admin; omitted = the proposed date (GET /deliveries/proposal).
-	// Ignored for a "supplier" bill — the cutoff decides — and by PUT.
+	// Ignored by PUT.
 	ShipDate *string `json:"shipDate,omitempty"`
 }
 

@@ -200,13 +200,14 @@ func makeMovements(rows []movementRow) []MovementResponse {
 type SupplierResponse struct {
 	ID           int             `json:"id"`
 	Name         string          `json:"name"`
+	ShopBranch   string          `json:"shopBranch"`
 	Phone        string          `json:"phone"`
 	Image        string          `json:"image"`
 	ShippingRate decimal.Decimal `json:"shippingRate"`
 }
 
 func makeSupplier(c models.Customer) SupplierResponse {
-	return SupplierResponse{ID: c.ID, Name: c.Name, Phone: c.Phone, Image: responses.ImageURL(c.Image), ShippingRate: c.ShippingRate}
+	return SupplierResponse{ID: c.ID, Name: c.Name, ShopBranch: c.ShopBranch, Phone: c.Phone, Image: responses.ImageURL(c.Image), ShippingRate: c.ShippingRate}
 }
 
 // ShippingSummary counts a statement's shipments: bills with a shipping

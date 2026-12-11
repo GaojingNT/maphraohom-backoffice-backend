@@ -129,8 +129,8 @@ func (s Settings) Cutoff(channel string) string {
 
 // ShipDate is the day a bill approved at `at` ships on a channel, and why:
 // the same day when approved at or before the cutoff, else the next — then
-// skipping closed days. The cutoff minute itself is still in time. Binding
-// for a supplier; a proposal the admin may change for stock.
+// skipping closed days. The cutoff minute itself is still in time. A
+// proposal: the admin may pick another day.
 func (s Settings) ShipDate(at time.Time, channel string) (time.Time, string) {
 	day := Today(at)
 	if s.IsClosed(day) {

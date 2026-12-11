@@ -3,7 +3,6 @@ package bill_module
 import (
 	"context"
 	"fmt"
-	"html"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"maphraohom.app/maphraohom-backoffice/config"
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/src/delivery"
+	"maphraohom.app/maphraohom-backoffice/src/mailer"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 	"maphraohom.app/maphraohom-backoffice/src/modules/bill_module/dtos"
 )
@@ -46,12 +46,11 @@ func (s Service) shipDateFor(ctx context.Context, f dtos.Fulfillment, now time.T
 	return day, errs, nil
 }
 
-// pickShipDate: a supplier bill always follows the cutoff; a stock bill takes
-// the day the admin picked (today or later, closed days allowed), else the
-// proposed one.
+// pickShipDate: the day the admin picked (today or later, closed days
+// allowed), else the one the channel's cutoff gives.
 func pickShipDate(settings delivery.Settings, f dtos.Fulfillment, now time.Time) (*time.Time, []exception.ParameterError) {
 	day, _ := settings.ShipDate(now, *f.FulfillmentType)
-	if *f.FulfillmentType == models.FulfillmentStock && f.ShipDate != nil && *f.ShipDate != "" {
+	if f.ShipDate != nil && *f.ShipDate != "" {
 		picked, ok := delivery.ParseDay(*f.ShipDate)
 		if !ok {
 			return nil, []exception.ParameterError{{FailedField: "shipDate", Tag: "YYYY-MM-DD", Value: *f.ShipDate}}
@@ -74,40 +73,34 @@ func thaiDay(day time.Time) string {
 	return fmt.Sprintf("วัน%sที่ %d %s %d", thaiWeekdays[day.Weekday()], day.Day(), thaiMonths[day.Month()-1], day.Year()+543)
 }
 
-// buildDeliveryMail renders the email to a bill's issuer when its delivery is
-// postponed (status waiting, with the new date) or failed, with the reason.
-// Never mentions the channel — agents don't see it. Pure; every value from
-// the bill is HTML-escaped.
-func buildDeliveryMail(bill models.Bill, frontendURL string) approvalMail {
-	title, accent, bg := "เลื่อนวันส่งสินค้า", "#e0a100", "#fff6e5"
-	when := ""
+// buildDeliveryMail renders the email to a bill's issuer when its delivery
+// date changes (status waiting, with the new date) or it failed, with the
+// reason. Never mentions the channel — agents don't see it. Pure.
+func buildDeliveryMail(bill models.Bill, frontendURL string) mailer.Message {
+	c := mailer.Content{
+		Tone:     mailer.ToneWarning,
+		Status:   "เปลี่ยนวันส่ง",
+		Title:    "แจ้งเปลี่ยนวันส่งสินค้า",
+		Greeting: "เรียน คุณ" + personName(bill.Creator, "ตัวแทน"),
+		Intro:    "ผู้ดูแลเปลี่ยนวันส่งสินค้าตามบิลของท่าน โดยมีรายละเอียดดังนี้",
+		Rows: []mailer.Row{
+			{Label: "เลขที่บิล", Value: fmt.Sprintf("เล่มที่ %d เลขที่ %d", bill.BookNo, bill.ReceiptNo)},
+			{Label: "ลูกค้า", Value: bill.CustomerName},
+		},
+		Reason:    strings.TrimSpace(bill.DeliveryNote),
+		LinkLabel: "เปิดบิล",
+		Link:      billLink(frontendURL, bill.ID),
+	}
 	if bill.DeliveryStatus != nil && *bill.DeliveryStatus == models.DeliveryFailed {
-		title, accent, bg = "จัดส่งสินค้าไม่สำเร็จ", "#c62828", "#fdecea"
-		when = "ผู้ดูแลจะกำหนดวันส่งใหม่"
+		c.Tone, c.Status = mailer.ToneDanger, "ส่งไม่สำเร็จ"
+		c.Title = "จัดส่งสินค้าไม่สำเร็จ"
+		c.Intro = "การจัดส่งสินค้าตามบิลของท่านไม่สำเร็จ โดยมีรายละเอียดดังนี้"
+		c.Closing = []string{"ผู้ดูแลจะกำหนดวันส่งใหม่และแจ้งให้ท่านทราบอีกครั้ง"}
 	} else if bill.ShipDate != nil {
-		when = "กำหนดส่งใหม่: " + thaiDay(*bill.ShipDate)
+		c.Rows = append(c.Rows, mailer.Row{Label: "กำหนดส่งใหม่", Value: thaiDay(*bill.ShipDate)})
 	}
-	subject := fmt.Sprintf("[มะพร้าวหอม] %s: %s เลขที่ %d", title, bill.CustomerName, bill.ReceiptNo)
-
-	var linkHTML, linkText string
-	if base := strings.TrimRight(strings.TrimSpace(frontendURL), "/"); base != "" {
-		link := base + fmt.Sprintf("/bills/%d", bill.ID)
-		linkHTML = fmt.Sprintf(`<p><a href="%s">เปิดบิล</a></p>`, html.EscapeString(link))
-		linkText = "\nเปิดบิล: " + link + "\n"
-	}
-	body := fmt.Sprintf(`<!DOCTYPE html>
-<html lang="th"><head><meta charset="utf-8"><title>%s</title></head>
-<body><div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">
-<p style="color:%s"><b>%s</b></p>
-<p>ลูกค้า: %s<br>เล่มที่ %d เลขที่ %d<br><b>%s</b></p>
-<p style="padding:8px 12px;background:%s;border-left:3px solid %s">เหตุผล: %s</p>
-%s</div></body></html>`,
-		html.EscapeString(subject), accent, title,
-		html.EscapeString(bill.CustomerName), bill.BookNo, bill.ReceiptNo, when,
-		bg, accent, html.EscapeString(bill.DeliveryNote), linkHTML)
-	text := fmt.Sprintf("%s\n\nลูกค้า: %s\nเล่มที่ %d เลขที่ %d\n%s\n\nเหตุผล: %s\n%s",
-		title, bill.CustomerName, bill.BookNo, bill.ReceiptNo, when, bill.DeliveryNote, linkText)
-	return approvalMail{Subject: subject, HTML: body, Text: text}
+	c.Subject = fmt.Sprintf("[มะพร้าวหอม] %s: %s เลขที่ %d", c.Title, bill.CustomerName, bill.ReceiptNo)
+	return mailer.Render(c)
 }
 
 // NotifyCreatorOfDelivery emails the bill's issuer that its delivery was
