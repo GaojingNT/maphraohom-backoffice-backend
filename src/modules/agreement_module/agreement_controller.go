@@ -14,6 +14,7 @@ import (
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/internal/http_response"
 	"maphraohom.app/maphraohom-backoffice/src/access"
+	"maphraohom.app/maphraohom-backoffice/src/mailer"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 )
 
@@ -171,20 +172,27 @@ func (c Controller) GetAgentAgreement(f *fiber.Ctx) error {
 }
 
 // VerifyAgentAgreement is POST /agents/:id/agreement/verify: the admin has
-// checked the bank book and ID card.
+// checked the bank book and ID card. The agent is emailed, once.
 func (c Controller) VerifyAgentAgreement(f *fiber.Ctx) error {
 	id, ok := agentID(f)
 	if !ok {
 		return badParam(f, exception.ParameterError{FailedField: "id", Tag: "number"})
 	}
-	if err := c.service().Verify(id, access.FromCtx(f).UserID, time.Now()); err != nil {
+	svc := c.service()
+	changed, err := svc.Verify(id, access.FromCtx(f).UserID, time.Now())
+	if err != nil {
 		return writeError(f, err)
+	}
+	if changed {
+		svc.notifyAgent(id, func(agent models.User) mailer.Message {
+			return buildVerifiedMail(agent, config.Global.App.AppFrontendUrl)
+		})
 	}
 	return http_response.HttpOkResponse(f, "OK", "Agreement verified")
 }
 
 // ReopenAgentAgreement is POST /agents/:id/agreement/reopen: the agent has
-// to fill the form in again on their next request.
+// to fill the form in again on their next request, and is emailed why.
 func (c Controller) ReopenAgentAgreement(f *fiber.Ctx) error {
 	id, ok := agentID(f)
 	if !ok {
@@ -200,8 +208,12 @@ func (c Controller) ReopenAgentAgreement(f *fiber.Ctx) error {
 	if len([]rune(dto.Note)) > 500 {
 		return badParam(f, exception.ParameterError{FailedField: "note", Tag: "max"})
 	}
-	if err := c.service().Reopen(id, access.FromCtx(f).UserID, dto.Note, time.Now()); err != nil {
+	svc := c.service()
+	if err := svc.Reopen(id, access.FromCtx(f).UserID, dto.Note, time.Now()); err != nil {
 		return writeError(f, err)
 	}
+	svc.notifyAgent(id, func(agent models.User) mailer.Message {
+		return buildReopenedMail(agent, dto.Note, config.Global.App.AppFrontendUrl)
+	})
 	return http_response.HttpOkResponse(f, "OK", "Agreement reopened")
 }

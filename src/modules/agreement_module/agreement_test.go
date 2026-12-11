@@ -179,3 +179,23 @@ func TestBuildWelcomeMail(t *testing.T) {
 		t.Errorf("link without a frontend address: %s", noLink.HTML)
 	}
 }
+
+func TestBuildReviewMails(t *testing.T) {
+	agent := models.User{BaseModel: models.BaseModel{ID: 12}, FirstName: "สมหญิง", LastName: "<b>x</b>", NationalID: "1101500000008", BankAccountNo: "1234567890"}
+	verified := buildVerifiedMail(agent, "https://bill.example/")
+	reopened := buildReopenedMail(agent, "รูปบัตร <ไม่ชัด>", "https://bill.example/")
+	for _, body := range []string{verified.Text, verified.HTML, reopened.Text, reopened.HTML} {
+		if strings.Contains(body, "1101500000008") || strings.Contains(body, "1234567890") || strings.Contains(body, "<b>x</b></p>") {
+			t.Fatalf("mail leaks a personal number or is not escaped: %s", body)
+		}
+	}
+	if !strings.Contains(verified.HTML, `href="https://bill.example"`) || strings.Contains(verified.Text, "เหตุผล") {
+		t.Errorf("verified mail = %s", verified.Text)
+	}
+	if !strings.Contains(reopened.HTML, `href="https://bill.example/agreement"`) || !strings.Contains(reopened.Text, "เหตุผล: รูปบัตร <ไม่ชัด>") || !strings.Contains(reopened.HTML, "&lt;ไม่ชัด&gt;") {
+		t.Errorf("reopened mail = %s", reopened.Text)
+	}
+	if noReason := buildReopenedMail(agent, "", ""); strings.Contains(noReason.Text, "เหตุผล") || strings.Contains(noReason.HTML, "href") {
+		t.Errorf("no note and no address: %s", noReason.Text)
+	}
+}

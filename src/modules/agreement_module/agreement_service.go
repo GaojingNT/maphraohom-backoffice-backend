@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/pkg/imagevalidate"
+	"maphraohom.app/maphraohom-backoffice/src/mailer"
 	"maphraohom.app/maphraohom-backoffice/src/models"
 )
 
@@ -233,12 +234,12 @@ func latestActive(tx *gorm.DB, agentID int) (models.AgentAgreement, error) {
 }
 
 // Verify marks the agent's signed agreement as checked by admin `by`.
-// Verifying an already verified one is a no-op.
-func (s Service) Verify(agentID, by int, now time.Time) error {
+// Verifying an already verified one is a no-op; changed tells the two apart.
+func (s Service) Verify(agentID, by int, now time.Time) (changed bool, err error) {
 	if _, err := s.agent(agentID); err != nil {
-		return err
+		return false, err
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		row, err := latestActive(tx, agentID)
 		if err != nil {
 			return err
@@ -246,8 +247,10 @@ func (s Service) Verify(agentID, by int, now time.Time) error {
 		if row.Status == models.AgreementVerified {
 			return nil
 		}
+		changed = true
 		return tx.Model(&row).Updates(map[string]interface{}{"status": models.AgreementVerified, "verified_by": by, "verified_at": now}).Error
 	})
+	return changed && err == nil, err
 }
 
 // Reopen asks the agent to fill the agreement in again: their signed row
@@ -311,5 +314,21 @@ func (s Service) notifySigned(agentID int, frontendURL string) {
 			return
 		}
 		s.sendMail(agentID, recipients, buildSignedMail(agent, frontendURL))
+	}()
+}
+
+// notifyAgent emails an active agent in the background; build gets the
+// agent as stored.
+func (s Service) notifyAgent(agentID int, build func(agent models.User) mailer.Message) {
+	go func() {
+		var agent models.User
+		if err := s.db.First(&agent, agentID).Error; err != nil {
+			s.log.Error(fmt.Sprintf("[Agreement] load agent %d: %v", agentID, err))
+			return
+		}
+		if !agent.IsActive {
+			return
+		}
+		s.sendMail(agentID, []models.User{agent}, build(agent))
 	}()
 }
