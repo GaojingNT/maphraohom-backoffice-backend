@@ -157,3 +157,25 @@ func TestBuildSignedMailHasNoPersonalNumbers(t *testing.T) {
 		t.Errorf("name not escaped: %s", m.HTML)
 	}
 }
+
+func TestBuildWelcomeMail(t *testing.T) {
+	agent := models.User{BaseModel: models.BaseModel{ID: 12}, FirstName: "สมหญิง", LastName: "<b>x</b>", NationalID: "1101500000008", BankAccountNo: "1234567890"}
+	m := buildWelcomeMail(agent, "https://bill.example/")
+	for _, body := range []string{m.Text, m.HTML, m.Subject} {
+		if strings.Contains(body, "1101500000008") || strings.Contains(body, "1234567890") {
+			t.Fatalf("mail leaks a personal number: %s", body)
+		}
+		if strings.Contains(body, "%!") {
+			t.Fatalf("bad format verb: %s", body)
+		}
+	}
+	if !strings.Contains(m.Text, "https://bill.example\n") || !strings.Contains(m.HTML, `href="https://bill.example"`) {
+		t.Errorf("app link missing: %s", m.Text)
+	}
+	if strings.Contains(m.HTML, "<b>x</b>") {
+		t.Errorf("name not escaped: %s", m.HTML)
+	}
+	if noLink := buildWelcomeMail(agent, " "); strings.Contains(noLink.HTML, "href") || strings.Contains(noLink.Text, "เข้าใช้งานระบบ:") {
+		t.Errorf("link without a frontend address: %s", noLink.HTML)
+	}
+}

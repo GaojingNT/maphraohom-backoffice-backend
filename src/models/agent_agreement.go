@@ -13,7 +13,8 @@ import (
 // currently in force. Bump it when the agreement text changes (ข้อ 6):
 // every agent then has to accept the new version on their next request.
 // The frontend keeps each version's full text, keyed by this value.
-const AgreementVersion = "v1"
+// v2: ข้อ 1.1 salary range 10,000–30,000 (v1 said 20,000–30,000).
+const AgreementVersion = "v2"
 
 // Agreement statuses (tbl_agent_agreements.status).
 const (

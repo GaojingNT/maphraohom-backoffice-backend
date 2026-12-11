@@ -35,6 +35,38 @@ func buildSignedMail(agent models.User, frontendURL string) signedMail {
 	return signedMail{Subject: subject, HTML: htmlBody, Text: text}
 }
 
+// buildWelcomeMail is the email to the agent who just signed, with a link
+// to the app. It is also the first mail they get from us: the "done"
+// screen tells them to look for it and mark it "not spam", so that later
+// bill decisions reach their inbox. Like buildSignedMail it carries no ID
+// or bank numbers. Pure, so it is unit-tested.
+func buildWelcomeMail(agent models.User, frontendURL string) signedMail {
+	name := collapse(agent.FirstName + " " + agent.LastName)
+	if name == "" {
+		name = agent.Email
+	}
+	subject := "[มะพร้าวหอม] ยืนยันข้อตกลงเรียบร้อย เริ่มใช้งานระบบได้เลย"
+	// Without the frontend's address a link would be a bare path — broken,
+	// and a strong spam signal — so leave it out.
+	var linkHTML, linkText string
+	if base := strings.TrimRight(strings.TrimSpace(frontendURL), "/"); base != "" {
+		linkHTML = fmt.Sprintf(`<p><a href="%s">เข้าใช้งานระบบ</a></p>`, html.EscapeString(base))
+		linkText = "\nเข้าใช้งานระบบ: " + base + "\n"
+	}
+	body := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><title>%s</title></head>
+<body><div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">
+<p>สวัสดีคุณ <b>%s</b></p>
+<p>ระบบได้รับข้อตกลงการทำงานออนไลน์ (ฉบับ %s) ของคุณแล้ว เริ่มใช้งานระบบได้เลย</p>
+%s<p>เมื่อผู้ดูแลอนุมัติ ส่งกลับให้แก้ไข หรือไม่อนุมัติบิลของคุณ ระบบจะแจ้งมาที่อีเมลนี้</p>
+<p>หากพบอีเมลนี้ในจดหมายขยะ กรุณากด "รายงานว่าไม่ใช่จดหมายขยะ" เพื่อให้ได้รับการแจ้งเตือนครั้งต่อไป</p>
+</div></body></html>`,
+		html.EscapeString(subject), html.EscapeString(name), models.AgreementVersion, linkHTML)
+	text := fmt.Sprintf("สวัสดีคุณ %s\n\nระบบได้รับข้อตกลงการทำงานออนไลน์ (ฉบับ %s) ของคุณแล้ว เริ่มใช้งานระบบได้เลย\n%s\nเมื่อผู้ดูแลอนุมัติ ส่งกลับให้แก้ไข หรือไม่อนุมัติบิลของคุณ ระบบจะแจ้งมาที่อีเมลนี้\n\nหากพบอีเมลนี้ในจดหมายขยะ กรุณากด \"รายงานว่าไม่ใช่จดหมายขยะ\" เพื่อให้ได้รับการแจ้งเตือนครั้งต่อไป\n",
+		name, models.AgreementVersion, linkText)
+	return signedMail{Subject: subject, HTML: body, Text: text}
+}
+
 // sendMail sends msg to each recipient, retrying a failed send up to 3
 // times. Without SMTP settings it only logs.
 func (s Service) sendMail(agentID int, recipients []models.User, msg signedMail) {
@@ -43,7 +75,7 @@ func (s Service) sendMail(agentID int, recipients []models.User, msg signedMail)
 	}
 	mailCfg := config.Global.Mail
 	if mailCfg.SmtpHost == "" || mailCfg.SmtpUsername == "" {
-		s.log.Info(fmt.Sprintf("[Agreement] SMTP not configured — would email %d admin(s): %s", len(recipients), msg.Subject))
+		s.log.Info(fmt.Sprintf("[Agreement] SMTP not configured — would email %d recipient(s): %s", len(recipients), msg.Subject))
 		return
 	}
 	dialer := gomail.NewDialer(mailCfg.SmtpHost, mailCfg.SmtpPort, mailCfg.SmtpUsername, mailCfg.SmtpPassword)
