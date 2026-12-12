@@ -57,6 +57,7 @@ type CreateBillInput struct {
 	CustomerAddress string
 	CustomerPhone   string
 	CustomerExtras  CustomerExtras
+	Party           PartyInput
 	Discount        decimal.Decimal
 	ShippingFee     decimal.Decimal
 	Total           decimal.Decimal
@@ -97,6 +98,7 @@ type UpdateBillInput struct {
 	CustomerAddress string
 	CustomerPhone   string
 	CustomerExtras  CustomerExtras
+	Party           PartyInput
 	Discount        decimal.Decimal
 	ShippingFee     decimal.Decimal
 	Total           decimal.Decimal
@@ -656,6 +658,9 @@ func newBill(input CreateBillInput, bookNo int, receiptNo int, customerID int) m
 		CustomerShopBranch:    input.CustomerExtras.ShopBranch,
 		CustomerPhone2:        input.CustomerExtras.Phone2,
 		CustomerNote:          input.CustomerExtras.Note,
+		CustomerCompanyName:   input.Party.CompanyName,
+		CustomerTaxID:         input.Party.TaxID,
+		ShipAddress:           input.Party.ShipAddress,
 		Discount:              input.Discount,
 		ShippingFee:           input.ShippingFee,
 		Total:                 input.Total,
@@ -699,6 +704,9 @@ func applyBillUpdate(bill *models.Bill, input UpdateBillInput, customerID int, n
 	bill.CustomerShopBranch = input.CustomerExtras.ShopBranch
 	bill.CustomerPhone2 = input.CustomerExtras.Phone2
 	bill.CustomerNote = input.CustomerExtras.Note
+	bill.CustomerCompanyName = input.Party.CompanyName
+	bill.CustomerTaxID = input.Party.TaxID
+	bill.ShipAddress = input.Party.ShipAddress
 	bill.Discount = input.Discount
 	bill.ShippingFee = input.ShippingFee
 	bill.Total = input.Total
@@ -786,6 +794,9 @@ func (r Repository) CreateBill(ctx context.Context, input CreateBillInput) (mode
 					return txErr
 				}
 				if txErr = saveCustomerExtras(tx, customerID, input.CustomerExtras); txErr != nil {
+					return txErr
+				}
+				if txErr = saveCustomerParty(tx, customerID, input.Party, time.Now()); txErr != nil {
 					return txErr
 				}
 
@@ -910,6 +921,9 @@ func (r Repository) UpdateBill(ctx context.Context, id int, input UpdateBillInpu
 					return txErr
 				}
 				if txErr = saveCustomerExtras(tx, customerID, input.CustomerExtras); txErr != nil {
+					return txErr
+				}
+				if txErr = saveCustomerParty(tx, customerID, input.Party, time.Now()); txErr != nil {
 					return txErr
 				}
 
@@ -1039,6 +1053,25 @@ type CustomerExtras struct {
 func saveCustomerExtras(tx *gorm.DB, customerID int, e CustomerExtras) error {
 	return tx.Model(&models.Customer{}).Where("id = ?", customerID).
 		Updates(map[string]any{"shop_branch": e.ShopBranch, "phone2": e.Phone2, "note": e.Note}).Error
+}
+
+// saveCustomerParty remembers a company bill's details on the customer —
+// which makes them a company customer — and its ship-to address in their
+// list. A general customer's bill leaves them as they are.
+func saveCustomerParty(tx *gorm.DB, customerID int, p PartyInput, now time.Time) error {
+	if p.IsCompany() {
+		if err := tx.Model(&models.Customer{}).Where("id = ?", customerID).
+			Updates(map[string]any{"company_name": p.CompanyName, "tax_id": p.TaxID}).Error; err != nil {
+			return err
+		}
+	}
+	if p.ShipAddress == "" {
+		return nil
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "customer_id"}, {Name: "address"}},
+		DoUpdates: clause.Assignments(map[string]any{"last_used_at": now, "updated_at": now}),
+	}).Create(&models.CustomerShipAddress{CustomerID: customerID, Address: p.ShipAddress, LastUsedAt: now}).Error
 }
 
 // scopeCustomers narrows a customers query to owner's customers (nil = all).

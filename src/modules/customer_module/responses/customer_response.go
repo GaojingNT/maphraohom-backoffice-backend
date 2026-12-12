@@ -33,19 +33,24 @@ type (
 		ShopBranch string `json:"shopBranch"`
 		Phone2     string `json:"phone2"`
 		Note       string `json:"note"`
+		// Latest company billing details; taxId "" = a general customer.
+		CompanyName string `json:"companyName"`
+		TaxID       string `json:"taxId"`
 	}
 
 	// CustomerDetailResponse is the shape returned by GET /customers/:id.
 	CustomerDetailResponse struct {
-		ID         int    `json:"id"`
-		Name       string `json:"name"`
-		Phone      string `json:"phone"`
-		Image      string `json:"image"`
-		ShopBranch string `json:"shopBranch"`
-		Phone2     string `json:"phone2"`
-		Note       string `json:"note"`
-		CreatedAt  string `json:"createdAt"`
-		UpdatedAt  string `json:"updatedAt"`
+		ID          int    `json:"id"`
+		Name        string `json:"name"`
+		Phone       string `json:"phone"`
+		Image       string `json:"image"`
+		ShopBranch  string `json:"shopBranch"`
+		Phone2      string `json:"phone2"`
+		Note        string `json:"note"`
+		CompanyName string `json:"companyName"`
+		TaxID       string `json:"taxId"`
+		CreatedAt   string `json:"createdAt"`
+		UpdatedAt   string `json:"updatedAt"`
 	}
 
 	// CustomerAddressItem is the shape returned by GET /customers/:id/addresses.
@@ -55,6 +60,12 @@ type (
 		IsDefault bool   `json:"isDefault"`
 		CreatedAt string `json:"createdAt"`
 		UpdatedAt string `json:"updatedAt"`
+	}
+
+	// CustomerShipAddressItem is one entry of GET /customers/:id/ship-addresses.
+	CustomerShipAddressItem struct {
+		ID      int    `json:"id"`
+		Address string `json:"address"`
 	}
 
 	// CustomerPhoneItem is the shape returned by GET /customers/:id/phones.
@@ -80,6 +91,9 @@ func (CustomerListItem) Collection(customers []models.Customer) []CustomerListIt
 			ShopBranch: customer.ShopBranch,
 			Phone2:     customer.Phone2,
 			Note:       customer.Note,
+
+			CompanyName: customer.CompanyName,
+			TaxID:       customer.TaxID,
 		})
 	}
 	return items
@@ -87,15 +101,17 @@ func (CustomerListItem) Collection(customers []models.Customer) []CustomerListIt
 
 func (response *CustomerDetailResponse) Make(customer models.Customer) *CustomerDetailResponse {
 	return &CustomerDetailResponse{
-		ID:         customer.ID,
-		Name:       customer.Name,
-		Phone:      customer.Phone,
-		Image:      ImageURL(customer.Image),
-		ShopBranch: customer.ShopBranch,
-		Phone2:     customer.Phone2,
-		Note:       customer.Note,
-		CreatedAt:  customer.CreatedAt.Format("2006-01-02 15:04:05"),
-		UpdatedAt:  customer.UpdatedAt.Format("2006-01-02 15:04:05"),
+		ID:          customer.ID,
+		Name:        customer.Name,
+		Phone:       customer.Phone,
+		Image:       ImageURL(customer.Image),
+		ShopBranch:  customer.ShopBranch,
+		Phone2:      customer.Phone2,
+		Note:        customer.Note,
+		CompanyName: customer.CompanyName,
+		TaxID:       customer.TaxID,
+		CreatedAt:   customer.CreatedAt.Format("2006-01-02 15:04:05"),
+		UpdatedAt:   customer.UpdatedAt.Format("2006-01-02 15:04:05"),
 	}
 }
 
@@ -133,4 +149,13 @@ func (item CustomerPhoneItem) Collection(phones []models.CustomerPhone) []Custom
 		items = append(items, item.Make(phone))
 	}
 	return items
+}
+
+// ShipAddressItems lists ship-to addresses as returned (most recent first).
+func ShipAddressItems(rows []models.CustomerShipAddress) []CustomerShipAddressItem {
+	out := make([]CustomerShipAddressItem, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, CustomerShipAddressItem{ID: r.ID, Address: r.Address})
+	}
+	return out
 }

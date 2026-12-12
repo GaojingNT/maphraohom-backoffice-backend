@@ -38,6 +38,11 @@ type (
 		// "stock", "supplier" with FulfillmentSupplier, or null when not set.
 		FulfillmentType     *string              `json:"fulfillmentType"`
 		FulfillmentSupplier *BillCounterpartyRef `json:"fulfillmentSupplier"`
+
+		// Company customer: shop name (the row title) and company name; ""
+		// on a general customer's bill.
+		CustomerShopBranch  string `json:"customerShopBranch"`
+		CustomerCompanyName string `json:"customerCompanyName"`
 		// ApprovalStatus: pending / returned / rejected / approved;
 		// ApprovalNote is the reason given with the latest return/reject.
 		// bookNo/receiptNo are 0 until approved.
@@ -88,12 +93,17 @@ type (
 		CustomerAddress string                                  `json:"customerAddress"`
 		CustomerPhone   string                                  `json:"customerPhone"`
 		// Optional extras: shop name / branch, backup phone, delivery note.
-		CustomerShopBranch string          `json:"customerShopBranch"`
-		CustomerPhone2     string          `json:"customerPhone2"`
-		CustomerNote       string          `json:"customerNote"`
-		Discount           decimal.Decimal `json:"discount"`
-		ShippingFee        decimal.Decimal `json:"shippingFee"`
-		Total              decimal.Decimal `json:"total"`
+		CustomerShopBranch string `json:"customerShopBranch"`
+		CustomerPhone2     string `json:"customerPhone2"`
+		CustomerNote       string `json:"customerNote"`
+		// Company billing ("" = a general customer) and ship-to ("" =
+		// customerAddress).
+		CustomerCompanyName string          `json:"customerCompanyName"`
+		CustomerTaxID       string          `json:"customerTaxId"`
+		ShipAddress         string          `json:"shipAddress"`
+		Discount            decimal.Decimal `json:"discount"`
+		ShippingFee         decimal.Decimal `json:"shippingFee"`
+		Total               decimal.Decimal `json:"total"`
 		// SlipURL is the first of Slips' URLs (null when there are none) —
 		// kept for clients from before a bill could carry several slips.
 		SlipURL *string `json:"slipUrl"`
@@ -243,6 +253,8 @@ func (BillListItem) Collection(bills []models.Bill) []BillListItem {
 			DeletedBy:           makeUserName(bill.Deleter),
 			FulfillmentType:     bill.FulfillmentType,
 			FulfillmentSupplier: makeCounterparty(bill.FulfillmentSupplier),
+			CustomerShopBranch:  bill.CustomerShopBranch,
+			CustomerCompanyName: bill.CustomerCompanyName,
 			ApprovalStatus:      bill.ApprovalStatus,
 			ApprovalNote:        bill.ApprovalNote,
 			DeliveryStatus:      bill.DeliveryStatus,
@@ -343,6 +355,9 @@ func (response *BillDetailResponse) Make(bill models.Bill) *BillDetailResponse {
 		CustomerShopBranch:    bill.CustomerShopBranch,
 		CustomerPhone2:        bill.CustomerPhone2,
 		CustomerNote:          bill.CustomerNote,
+		CustomerCompanyName:   bill.CustomerCompanyName,
+		CustomerTaxID:         bill.CustomerTaxID,
+		ShipAddress:           bill.ShipAddress,
 		Discount:              bill.Discount,
 		ShippingFee:           bill.ShippingFee,
 		Total:                 bill.Total,

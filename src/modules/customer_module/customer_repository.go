@@ -346,3 +346,13 @@ func (r Repository) CustomerVisible(ctx context.Context, id int, owner *int) err
 	}
 	return nil
 }
+
+// GetCustomerShipAddresses: most recent first, at most 20.
+func (r Repository) GetCustomerShipAddresses(ctx context.Context, customerID int) ([]models.CustomerShipAddress, error) {
+	rows := make([]models.CustomerShipAddress, 0)
+	if err := r.db.WithContext(ctx).Where("customer_id = ?", customerID).Order("last_used_at DESC, id DESC").Limit(20).Find(&rows).Error; err != nil {
+		r.logger.Error(err.Error())
+		return nil, exception.ErrDbQueryStatement
+	}
+	return rows, nil
+}

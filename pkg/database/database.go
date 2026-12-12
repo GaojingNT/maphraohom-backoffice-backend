@@ -141,6 +141,7 @@ func AutoMigrate(dbConn *gorm.DB) {
 		models.Customer{},
 		models.CustomerAddress{},
 		models.CustomerPhone{},
+		models.CustomerShipAddress{},
 		models.BillSequence{},
 		// Before Bill: tbl_bills.platform_type_id references it.
 		models.PlatformType{},

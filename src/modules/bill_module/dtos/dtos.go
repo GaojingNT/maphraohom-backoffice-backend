@@ -46,6 +46,7 @@ type CreateBill struct {
 	// Note: optional free text printed on the bill (≤ 500 characters).
 	Note string `json:"note"`
 
+	Party
 	Fulfillment
 	// CreatedAt lets the client back- or post-date a bill (e.g. entering one
 	// for a sale that actually happened earlier) — RFC3339, e.g.
@@ -78,7 +79,18 @@ type UpdateBill struct {
 	PlatformTypeID     *int             `json:"platformTypeId,omitempty"`
 	Note               string           `json:"note"`
 
+	Party
 	Fulfillment
+}
+
+// Party is the company part of a bill body. A company bill sends
+// customerCompanyName + customerTaxId (13 digits, dashes/spaces ignored)
+// together; both "" = a general customer. shipAddress "" = ship to
+// customerAddress; it is ignored unless this is a company receipt bill.
+type Party struct {
+	CustomerCompanyName string `json:"customerCompanyName"`
+	CustomerTaxID       string `json:"customerTaxId"`
+	ShipAddress         string `json:"shipAddress"`
 }
 
 // Fulfillment is the admin-only part of a bill body (permission
