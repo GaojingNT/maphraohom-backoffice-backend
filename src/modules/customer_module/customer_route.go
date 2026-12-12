@@ -19,6 +19,8 @@ func (m module) Routes(route fiber.Router, middleware *middlewares.Middleware) {
 	customer.Get(":id/phones", view, func(c *fiber.Ctx) error { return m.Controller().GetCustomerPhones(c) })
 	customer.Post("", middleware.Can(models.PermCustomerCreate), func(c *fiber.Ctx) error { return m.Controller().CreateCustomer(c) })
 	customer.Post(":id/addresses", middleware.Can(models.PermCustomerCreate), view, func(c *fiber.Ctx) error { return m.Controller().CreateCustomerAddress(c) })
+	customer.Post(":id/ship-addresses", middleware.Can(models.PermCustomerCreate), view, func(c *fiber.Ctx) error { return m.Controller().CreateCustomerShipAddress(c) })
+	customer.Delete(":id/ship-addresses/:addressId", middleware.Can(models.PermCustomerCreate), view, func(c *fiber.Ctx) error { return m.Controller().DeleteCustomerShipAddress(c) })
 	customer.Post(":id/phones", middleware.Can(models.PermCustomerCreate), view, func(c *fiber.Ctx) error { return m.Controller().CreateCustomerPhone(c) })
 	update := middleware.Can(models.PermCustomerUpdate)
 	customer.Put(":id/image", update, func(c *fiber.Ctx) error { return m.Controller().UploadCustomerImage(c) })

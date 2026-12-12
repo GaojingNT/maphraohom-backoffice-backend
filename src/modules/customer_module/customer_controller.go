@@ -1,6 +1,8 @@
 package customer_module
 
 import (
+	"strings"
+
 	"github.com/gofiber/fiber/v2"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -294,4 +296,59 @@ func ownerAttr(owner *int) int {
 		return 0
 	}
 	return *owner
+}
+
+// CreateCustomerShipAddress adds a ship-to address to a customer's list
+//
+//	@Summary		Add a customer ship-to address
+//	@Tags			Customer Module (Version 1)
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		int								true	"customer id"
+//	@Param			body	body		dtos.CreateCustomerShipAddress	true	"address"
+//	@Success		200		{object}	responses.CustomerShipAddressItem
+//	@Failure		400		{object}	exception.ErrorResponse
+//	@Failure		404		{object}	exception.ErrorResponse
+//	@Security		BearerAuth
+//	@Router			/api/v1/customers/{id}/ship-addresses [post]
+func (c Controller) CreateCustomerShipAddress(f *fiber.Ctx) error {
+	id, _ := f.ParamsInt("id")
+	dto := new(dtos.CreateCustomerShipAddress)
+	if err := f.BodyParser(dto); err != nil {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, err)
+	}
+	dto.Address = strings.TrimSpace(dto.Address)
+	if errors := validator.Validate(*dto); errors != nil {
+		return exception.HttpErrorResponseMapping(f, fiber.StatusBadRequest, exception.InvalidRequestParameterResponseError, exception.ErrInvalidRequestParameter, errors...)
+	}
+	responseData, err := c.customerService().CreateCustomerShipAddress(f.Context(), id, dto.Address, customerOwner(f))
+	if err != nil {
+		if err == exception.ErrRecordNotFound {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
+		}
+		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
+	}
+	return f.Status(fiber.StatusOK).JSON(responseData)
+}
+
+// DeleteCustomerShipAddress removes a saved ship-to address
+//
+//	@Summary		Delete a customer ship-to address
+//	@Tags			Customer Module (Version 1)
+//	@Param			id			path	int	true	"customer id"
+//	@Param			addressId	path	int	true	"ship-to address id"
+//	@Success		204
+//	@Failure		404	{object}	exception.ErrorResponse
+//	@Security		BearerAuth
+//	@Router			/api/v1/customers/{id}/ship-addresses/{addressId} [delete]
+func (c Controller) DeleteCustomerShipAddress(f *fiber.Ctx) error {
+	id, _ := f.ParamsInt("id")
+	addressID, _ := f.ParamsInt("addressId")
+	if err := c.customerService().DeleteCustomerShipAddress(f.Context(), id, addressID, customerOwner(f)); err != nil {
+		if err == exception.ErrRecordNotFound {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
+		}
+		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
+	}
+	return f.SendStatus(fiber.StatusNoContent)
 }
