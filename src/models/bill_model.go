@@ -116,6 +116,17 @@ type Bill struct {
 	CustomerShopBranch string `json:"customerShopBranch" gorm:"column:customer_shop_branch;size:255;not null;default:'';"`
 	CustomerPhone2     string `json:"customerPhone2" gorm:"column:customer_phone2;size:50;not null;default:'';"`
 	CustomerNote       string `json:"customerNote" gorm:"column:customer_note;size:500;not null;default:'';"`
+	// Billed to a company (นิติบุคคล), snapshotted like the fields above:
+	// its registered name and 13-digit tax ID. Both "" = a general customer
+	// — every bill from before these existed. On a company bill
+	// CustomerAddress is the registered address and CustomerName the person
+	// who receives the goods.
+	CustomerCompanyName string `json:"customerCompanyName" gorm:"column:customer_company_name;size:255;not null;default:'';"`
+	CustomerTaxID       string `json:"customerTaxId" gorm:"column:customer_tax_id;size:13;not null;default:'';"`
+	// ShipAddress is where a company bill's goods go when that isn't
+	// CustomerAddress. "" = ship to CustomerAddress (every general
+	// customer's bill, and every bill from before this existed).
+	ShipAddress string `json:"shipAddress" gorm:"column:ship_address;size:255;not null;default:'';"`
 
 	Discount    decimal.Decimal `json:"discount" gorm:"column:discount;type:numeric(12,2);not null;default:0;"`
 	ShippingFee decimal.Decimal `json:"shippingFee" gorm:"column:shipping_fee;type:numeric(12,2);not null;default:0;"`
@@ -163,5 +174,5 @@ type Bill struct {
 
 // Bill searchable attributes
 func BillSearchable() []string {
-	return []string{"customer_name", "customer_address"}
+	return []string{"customer_name", "customer_address", "customer_company_name", "customer_tax_id"}
 }

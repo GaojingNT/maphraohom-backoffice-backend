@@ -17,6 +17,11 @@ type Customer struct {
 	ShopBranch string `json:"shopBranch" gorm:"column:shop_branch;size:255;not null;default:'';"`
 	Phone2     string `json:"phone2" gorm:"column:phone2;size:50;not null;default:'';"`
 	Note       string `json:"note" gorm:"column:note;size:500;not null;default:'';"`
+	// Latest company billing details entered on this customer's bills
+	// (prefill the next one): registered name and tax ID. TaxID "" = a
+	// general customer, otherwise a company customer.
+	CompanyName string `json:"companyName" gorm:"column:company_name;size:255;not null;default:'';"`
+	TaxID       string `json:"taxId" gorm:"column:tax_id;size:13;not null;default:'';"`
 
 	// Image is the storage key of the customer's profile photo ("" = none),
 	// set by admins (customer:update) via PUT /customers/:id/image.

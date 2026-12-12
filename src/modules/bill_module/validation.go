@@ -166,6 +166,65 @@ func validateBillNote(note string) []exception.ParameterError {
 	return nil
 }
 
+// PartyInput is a bill body's Party, cleaned: tax ID digits only, the
+// ship address cleared unless this is a company receipt bill.
+type PartyInput struct {
+	CompanyName string
+	TaxID       string
+	ShipAddress string
+}
+
+// IsCompany: billed to a company.
+func (p PartyInput) IsCompany() bool { return p.TaxID != "" }
+
+// validTaxID checks a 13-digit Thai tax / ID number's check digit.
+func validTaxID(d string) bool {
+	if len(d) != 13 {
+		return false
+	}
+	sum := 0
+	for i := 0; i < 12; i++ {
+		if d[i] < '0' || d[i] > '9' {
+			return false
+		}
+		sum += int(d[i]-'0') * (13 - i)
+	}
+	return d[12] >= '0' && d[12] <= '9' && (11-sum%11)%10 == int(d[12]-'0')
+}
+
+// billParty cleans and checks a bill body's Party.
+func billParty(p dtos.Party, billType string) (PartyInput, []exception.ParameterError) {
+	var errs []exception.ParameterError
+	in := PartyInput{
+		CompanyName: strings.TrimSpace(p.CustomerCompanyName),
+		TaxID:       strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(p.CustomerTaxID)),
+		ShipAddress: strings.TrimSpace(p.ShipAddress),
+	}
+	if in.CompanyName != "" || in.TaxID != "" {
+		if in.CompanyName == "" {
+			errs = append(errs, exception.ParameterError{FailedField: "customerCompanyName", Tag: "required", Value: ""})
+		}
+		if !validTaxID(in.TaxID) {
+			errs = append(errs, exception.ParameterError{FailedField: "customerTaxId", Tag: "taxid", Value: ""})
+		}
+	}
+	if billType == models.BillTypePayment || !in.IsCompany() {
+		in.ShipAddress = ""
+	}
+	for _, f := range []struct {
+		field, value string
+		max          int
+	}{
+		{"customerCompanyName", in.CompanyName, 255},
+		{"shipAddress", in.ShipAddress, 255},
+	} {
+		if utf8.RuneCountInString(f.value) > f.max {
+			errs = append(errs, exception.ParameterError{FailedField: f.field, Tag: fmt.Sprintf("max=%d", f.max), Value: ""})
+		}
+	}
+	return in, errs
+}
+
 // customerExtras trims the optional counterparty fields of a bill body.
 func customerExtras(shopBranch, phone2, note string) CustomerExtras {
 	return CustomerExtras{

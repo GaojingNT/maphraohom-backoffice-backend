@@ -51,11 +51,13 @@ func buildApprovalMail(bill models.Bill, resubmitted bool, frontendURL string) m
 		Title:    "บิลรอการอนุมัติ",
 		Greeting: "เรียน ผู้ดูแลระบบ",
 		Intro:    fmt.Sprintf("%s %s และรอการอนุมัติจากท่าน โดยมีรายละเอียดดังนี้", agent, verb),
-		Rows: []mailer.Row{
+		Rows: nonEmptyRows([]mailer.Row{
 			{Label: "ลูกค้า", Value: bill.CustomerName},
+			{Label: "ในนาม", Value: bill.CustomerCompanyName},
 			{Label: "ที่อยู่", Value: bill.CustomerAddress},
+			{Label: "ส่งที่", Value: bill.ShipAddress},
 			{Label: "ยอดสุทธิ", Value: total},
-		},
+		}),
 		Items:     items,
 		LinkLabel: "เปิดบิลเพื่ออนุมัติ",
 		Link:      billLink(frontendURL, bill.ID),
@@ -179,4 +181,15 @@ func (s Service) sendMail(billID int, recipients []approverRecipient, msg mailer
 	mailer.Send(to, msg, func(address string, err error) {
 		s.log.Error(fmt.Sprintf("[BillApproval] email bill %d to %s: %v", billID, address, err))
 	})
+}
+
+// nonEmptyRows drops rows with nothing to show.
+func nonEmptyRows(rows []mailer.Row) []mailer.Row {
+	out := rows[:0]
+	for _, r := range rows {
+		if strings.TrimSpace(r.Value) != "" {
+			out = append(out, r)
+		}
+	}
+	return out
 }

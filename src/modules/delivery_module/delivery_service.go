@@ -33,20 +33,22 @@ type (
 	// DeliveryResponse is one bill of a round, with what the packer and the
 	// supplier need.
 	DeliveryResponse struct {
-		ID                 int            `json:"id"`
-		BookNo             int            `json:"bookNo"`
-		ReceiptNo          int            `json:"receiptNo"`
-		CustomerName       string         `json:"customerName"`
-		CustomerShopBranch string         `json:"customerShopBranch"`
-		CustomerAddress    string         `json:"customerAddress"`
-		CustomerPhone      string         `json:"customerPhone"`
-		CustomerPhone2     string         `json:"customerPhone2"`
-		CustomerNote       string         `json:"customerNote"`
-		Items              []ItemResponse `json:"items"`
-		DeliveryStatus     string         `json:"deliveryStatus"`
-		ShipDate           string         `json:"shipDate"`
-		DeliveryNote       string         `json:"deliveryNote"`
-		ShippedAt          *time.Time     `json:"shippedAt"`
+		ID                 int    `json:"id"`
+		BookNo             int    `json:"bookNo"`
+		ReceiptNo          int    `json:"receiptNo"`
+		CustomerName       string `json:"customerName"`
+		CustomerShopBranch string `json:"customerShopBranch"`
+		CustomerAddress    string `json:"customerAddress"`
+		CustomerPhone      string `json:"customerPhone"`
+		CustomerPhone2     string `json:"customerPhone2"`
+		CustomerNote       string `json:"customerNote"`
+		// Where it goes: the bill's ship-to, else customerAddress.
+		ShipAddress    string         `json:"shipAddress"`
+		Items          []ItemResponse `json:"items"`
+		DeliveryStatus string         `json:"deliveryStatus"`
+		ShipDate       string         `json:"shipDate"`
+		DeliveryNote   string         `json:"deliveryNote"`
+		ShippedAt      *time.Time     `json:"shippedAt"`
 		// Channel is a ChannelResponse key.
 		Channel   string `json:"channel"`
 		CreatedBy string `json:"createdBy"`
@@ -127,6 +129,13 @@ func channelKey(bill models.Bill) string {
 	return models.FulfillmentStock
 }
 
+func or(v, fallback string) string {
+	if strings.TrimSpace(v) != "" {
+		return v
+	}
+	return fallback
+}
+
 func supplierLabel(c models.Customer) string {
 	if shop := strings.TrimSpace(c.ShopBranch); shop != "" {
 		return shop
@@ -163,7 +172,8 @@ func makeDelivery(b models.Bill) DeliveryResponse {
 		ID: b.ID, BookNo: b.BookNo, ReceiptNo: b.ReceiptNo,
 		CustomerName: b.CustomerName, CustomerShopBranch: b.CustomerShopBranch, CustomerAddress: b.CustomerAddress,
 		CustomerPhone: b.CustomerPhone, CustomerPhone2: b.CustomerPhone2, CustomerNote: b.CustomerNote,
-		Items: make([]ItemResponse, 0, len(b.Items)), DeliveryNote: b.DeliveryNote, ShippedAt: b.ShippedAt,
+		ShipAddress: or(b.ShipAddress, b.CustomerAddress),
+		Items:       make([]ItemResponse, 0, len(b.Items)), DeliveryNote: b.DeliveryNote, ShippedAt: b.ShippedAt,
 		Channel: channelKey(b),
 	}
 	if b.DeliveryStatus != nil {

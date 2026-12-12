@@ -62,6 +62,19 @@ func (s Service) GetCustomerAddresses(ctx context.Context, customerID int, owner
 	return responses.CustomerAddressItem{}.Collection(addresses), nil
 }
 
+// GetCustomerShipAddresses lists where a visible customer's goods were sent
+// (other than the bill address), most recent first, at most 20.
+func (s Service) GetCustomerShipAddresses(ctx context.Context, customerID int, owner *int) ([]responses.CustomerShipAddressItem, error) {
+	if err := s.customerRepository().CustomerVisible(ctx, customerID, owner); err != nil {
+		return nil, err
+	}
+	rows, err := s.customerRepository().GetCustomerShipAddresses(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	return responses.ShipAddressItems(rows), nil
+}
+
 func (s Service) GetCustomerPhones(ctx context.Context, customerID int, owner *int) ([]responses.CustomerPhoneItem, error) {
 	ctx, childSpan := s.tracer.TraceStart(ctx, "GetCustomerPhonesService", trace.WithAttributes(attribute.String("service", "GetCustomerPhones")))
 

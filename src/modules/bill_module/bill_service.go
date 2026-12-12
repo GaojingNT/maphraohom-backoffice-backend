@@ -242,6 +242,8 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 	}
 	fieldErrors = append(fieldErrors, validateBillNote(dto.Note)...)
 	fieldErrors = append(fieldErrors, validateCustomerExtras(dto.CustomerShopBranch, dto.CustomerPhone2, dto.CustomerNote)...)
+	party, partyErrors := billParty(dto.Party, billType)
+	fieldErrors = append(fieldErrors, partyErrors...)
 	if fieldErrors = append(fieldErrors, fulfillmentErrors...); len(fieldErrors) > 0 {
 		return nil, fieldErrors, nil
 	}
@@ -271,6 +273,7 @@ func (s Service) CreateBill(ctx context.Context, dto *dtos.CreateBill, a *access
 		CustomerAddress:       dto.CustomerAddress,
 		CustomerPhone:         dto.CustomerPhone,
 		CustomerExtras:        customerExtras(dto.CustomerShopBranch, dto.CustomerPhone2, dto.CustomerNote),
+		Party:                 party,
 		Discount:              dto.Discount,
 		ShippingFee:           dto.ShippingFee,
 		Total:                 total,
@@ -339,6 +342,8 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 	}
 	fieldErrors = append(fieldErrors, validateBillNote(dto.Note)...)
 	fieldErrors = append(fieldErrors, validateCustomerExtras(dto.CustomerShopBranch, dto.CustomerPhone2, dto.CustomerNote)...)
+	party, partyErrors := billParty(dto.Party, billType)
+	fieldErrors = append(fieldErrors, partyErrors...)
 	if fieldErrors = append(fieldErrors, fulfillmentErrors...); len(fieldErrors) > 0 {
 		return nil, fieldErrors, nil
 	}
@@ -358,6 +363,7 @@ func (s Service) UpdateBill(ctx context.Context, id int, dto *dtos.UpdateBill, a
 		CustomerAddress:       dto.CustomerAddress,
 		CustomerPhone:         dto.CustomerPhone,
 		CustomerExtras:        customerExtras(dto.CustomerShopBranch, dto.CustomerPhone2, dto.CustomerNote),
+		Party:                 party,
 		Discount:              dto.Discount,
 		ShippingFee:           dto.ShippingFee,
 		Total:                 total,

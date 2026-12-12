@@ -115,6 +115,20 @@ func (c Controller) GetCustomerAddresses(f *fiber.Ctx) error {
 	return f.Status(fiber.StatusOK).JSON(responseData)
 }
 
+// GetCustomerShipAddresses is GET /customers/:id/ship-addresses: where the
+// customer's goods were sent before, most recent first.
+func (c Controller) GetCustomerShipAddresses(f *fiber.Ctx) error {
+	id, _ := f.ParamsInt("id")
+	responseData, err := c.customerService().GetCustomerShipAddresses(f.Context(), id, customerOwner(f))
+	if err != nil {
+		if err == exception.ErrRecordNotFound {
+			return exception.HttpErrorResponseMapping(f, fiber.StatusNotFound, exception.RecordNotFoundResponseError, err)
+		}
+		return exception.HttpErrorResponseMapping(f, fiber.StatusInternalServerError, exception.DbQueryStatementResponseError, err)
+	}
+	return f.Status(fiber.StatusOK).JSON(responseData)
+}
+
 // GetCustomerPhones lists a customer's phone numbers
 //
 //	@Summary		List a customer's phone numbers
