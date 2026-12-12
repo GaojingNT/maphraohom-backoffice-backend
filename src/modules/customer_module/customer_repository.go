@@ -2,11 +2,13 @@ package customer_module
 
 import (
 	"context"
+	"time"
 
 	"github.com/getsentry/sentry-go"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"maphraohom.app/maphraohom-backoffice/internal/exception"
 	"maphraohom.app/maphraohom-backoffice/internal/utils"
 	"maphraohom.app/maphraohom-backoffice/pkg/database/paginator"
@@ -355,4 +357,38 @@ func (r Repository) GetCustomerShipAddresses(ctx context.Context, customerID int
 		return nil, exception.ErrDbQueryStatement
 	}
 	return rows, nil
+}
+
+// CreateCustomerShipAddress saves a ship-to address (or marks an existing
+// one as just used) and returns the row.
+func (r Repository) CreateCustomerShipAddress(ctx context.Context, customerID int, address string) (*models.CustomerShipAddress, error) {
+	now := time.Now()
+	db := r.db.WithContext(ctx)
+	if err := db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "customer_id"}, {Name: "address"}},
+		DoUpdates: clause.Assignments(map[string]any{"last_used_at": now, "updated_at": now}),
+	}).Create(&models.CustomerShipAddress{CustomerID: customerID, Address: address, LastUsedAt: now}).Error; err != nil {
+		r.logger.Error(err.Error())
+		return nil, exception.ErrDbQueryStatement
+	}
+	row := models.CustomerShipAddress{}
+	if err := db.Where("customer_id = ? AND address = ?", customerID, address).First(&row).Error; err != nil {
+		r.logger.Error(err.Error())
+		return nil, exception.ErrDbQueryStatement
+	}
+	return &row, nil
+}
+
+// DeleteCustomerShipAddress removes one saved ship-to address from the
+// customer's list. Bills keep their own copy of the address.
+func (r Repository) DeleteCustomerShipAddress(ctx context.Context, customerID, id int) error {
+	res := r.db.WithContext(ctx).Where("id = ? AND customer_id = ?", id, customerID).Delete(&models.CustomerShipAddress{})
+	if res.Error != nil {
+		r.logger.Error(res.Error.Error())
+		return exception.ErrDbQueryStatement
+	}
+	if res.RowsAffected == 0 {
+		return exception.ErrRecordNotFound
+	}
+	return nil
 }

@@ -145,3 +145,23 @@ func (s Service) CreateCustomerPhone(ctx context.Context, customerID int, dto *d
 	item := responses.CustomerPhoneItem{}.Make(phone)
 	return &item, nil
 }
+
+// CreateCustomerShipAddress adds a ship-to address to a visible customer.
+func (s Service) CreateCustomerShipAddress(ctx context.Context, customerID int, address string, owner *int) (*responses.CustomerShipAddressItem, error) {
+	if err := s.customerRepository().CustomerVisible(ctx, customerID, owner); err != nil {
+		return nil, err
+	}
+	row, err := s.customerRepository().CreateCustomerShipAddress(ctx, customerID, address)
+	if err != nil {
+		return nil, err
+	}
+	return &responses.CustomerShipAddressItem{ID: row.ID, Address: row.Address}, nil
+}
+
+// DeleteCustomerShipAddress removes a saved ship-to address of a visible customer.
+func (s Service) DeleteCustomerShipAddress(ctx context.Context, customerID, id int, owner *int) error {
+	if err := s.customerRepository().CustomerVisible(ctx, customerID, owner); err != nil {
+		return err
+	}
+	return s.customerRepository().DeleteCustomerShipAddress(ctx, customerID, id)
+}
